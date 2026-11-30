@@ -197,8 +197,9 @@ class Fondos extends BaseController
             'fondo'     => is_array($fondo) ? $fondo : null,
             'pasos'     => $pasos,
             'nombres'   => $this->nombres((int) $empresa['id']),
-            'turno'     => (int) ($solicitud['turno_usuario_id'] ?? 0) === (int) $usuario['id'],
-            'tesoreria' => Roles::cierraNomina($usuario),
+            'turno'          => (int) ($solicitud['turno_usuario_id'] ?? 0) === (int) $usuario['id'],
+            'tesoreria'      => Roles::cierraNomina($usuario),
+            'puedeDeshacer'  => (new SolicitudServicio())->puedeDeshacerEntrega($solicitud, $usuario),
         ]);
     }
 
@@ -244,6 +245,20 @@ class Fondos extends BaseController
         }
 
         return redirect()->to('/fondos/' . $id)->with('ok', 'Fondo entregado. El saldo inicial es el monto aceptado.');
+    }
+
+    public function deshacerEntrega(int $id)
+    {
+        [$usuario, , $solicitud] = $this->visible($id);
+        if ($solicitud === null || $usuario === null) {
+            return redirect()->to('/fondos')->with('error', 'No encontramos esa solicitud.');
+        }
+        $resultado = (new SolicitudServicio())->deshacerEntrega($solicitud, $usuario);
+        if (! $resultado['ok']) {
+            return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to('/fondos/' . $id)->with('ok', 'Entrega deshecha. La solicitud vuelve a estar aceptada y puede entrar a la nómina.');
     }
 
     /**

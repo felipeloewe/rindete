@@ -7,6 +7,7 @@ namespace App\Libraries;
 use App\Models\AceptadorModel;
 use App\Models\CategoriaModel;
 use App\Models\FondoModel;
+use App\Models\RendicionModel;
 use App\Models\SolicitudModel;
 use App\Models\UsuarioModel;
 
@@ -181,6 +182,84 @@ class SolicitudServicio
         $db->transComplete();
 
         return $this->leida((int) $solicitud['id']);
+    }
+
+    /**
+     * @param array<string, mixed> $solicitud
+     * @param array<string, mixed> $actor
+     */
+    public function puedeDeshacerEntrega(array $solicitud, array $actor): bool
+    {
+        return $this->obstaculoEntrega($solicitud, $actor) === null;
+    }
+
+    /**
+     * Vuelve una entrega a mano a solicitud aceptada, para que entre a la nómina.
+     *
+     * @param array<string, mixed> $solicitud
+     * @param array<string, mixed> $actor
+     *
+     * @return array{ok: bool, errores: list<string>, solicitud?: array<string, mixed>}
+     */
+    public function deshacerEntrega(array $solicitud, array $actor): array
+    {
+        $obstaculo = $this->obstaculoEntrega($solicitud, $actor);
+        if ($obstaculo !== null) {
+            return ['ok' => false, 'errores' => [$obstaculo]];
+        }
+        $fondo = model(FondoModel::class)->where('solicitud_id', $solicitud['id'])->first();
+        $db = db_connect();
+        $db->transException(true)->transStart();
+        if (is_array($fondo)) {
+            model(FondoModel::class)->delete($fondo['id']);
+        }
+        model(SolicitudModel::class)->update($solicitud['id'], [
+            'estado'    => 'aceptada',
+            'entregada' => null,
+        ]);
+        $db->transComplete();
+
+        return $this->leida((int) $solicitud['id']);
+    }
+
+    /**
+     * @param array<string, mixed> $solicitud
+     * @param array<string, mixed> $actor
+     */
+    private function obstaculoEntrega(array $solicitud, array $actor): ?string
+    {
+        if (! Roles::cierraNomina($actor)) {
+            return 'Tesorería deshace la entrega.';
+        }
+        if ((string) $solicitud['estado'] !== 'entregada') {
+            return 'Solo se deshace una entrega que ya quedó marcada.';
+        }
+        $enNomina = db_connect()->table('nomina_lineas')->where('solicitud_id', (int) $solicitud['id'])->countAllResults();
+        if ($enNomina > 0) {
+            return 'Esta solicitud está en una nómina. No se puede devolver a por entregar.';
+        }
+        $fondo = model(FondoModel::class)->where('solicitud_id', $solicitud['id'])->first();
+        if (! is_array($fondo)) {
+            return null;
+        }
+        if ((string) ($fondo['origen'] ?? '') !== '') {
+            return 'Este fondo no salió de una solicitud. No se deshace desde aquí.';
+        }
+        if ((string) $fondo['estado'] !== 'abierto' || round((float) $fondo['saldo'], 2) !== round((float) $fondo['monto'], 2)) {
+            return 'El fondo ya se usó. No se puede deshacer la entrega.';
+        }
+        $fondoId = (int) $fondo['id'];
+        if (model(RendicionModel::class)->where('fondo_id', $fondoId)->countAllResults() > 0) {
+            return 'Hay una rendición con este fondo. No se puede deshacer la entrega.';
+        }
+        if (db_connect()->table('cargos_tarjeta')->where('fondo_id', $fondoId)->countAllResults() > 0) {
+            return 'Hay un cargo de tarjeta con este fondo. No se puede deshacer la entrega.';
+        }
+        if (db_connect()->table('caja_movimientos')->where('fondo_id', $fondoId)->countAllResults() > 0) {
+            return 'Hay un movimiento de caja con este fondo. No se puede deshacer la entrega.';
+        }
+
+        return null;
     }
 
     /**

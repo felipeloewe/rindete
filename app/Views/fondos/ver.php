@@ -70,6 +70,21 @@
         </div>
     </section>
 <?php endif ?>
+<?php if (! empty($puedeDeshacer)) : ?>
+    <section class="caja caja-admin">
+        <div class="caja-cabeza">
+            <h2>La entrega quedó marcada</h2>
+            <span>El dinero no salió por la nómina.</span>
+        </div>
+        <p>Si nadie entregó este fondo, vuelve a dejar la solicitud aceptada. Desaparece el fondo por rendir y puede entrar a la nómina del mes en que se aceptó.</p>
+        <div class="acciones">
+            <form class="plano" method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/deshacer') ?>">
+                <?= csrf_field() ?>
+                <button class="boton claro" type="submit">Volver a por entregar</button>
+            </form>
+        </div>
+    </section>
+<?php endif ?>
 <?php if ($tesoreria && $solicitud['estado'] === 'aceptada') : ?>
     <section class="caja caja-admin">
         <div class="caja-cabeza">

@@ -10,6 +10,7 @@ use App\Models\GastoModel;
 use App\Models\CategoriaModel;
 use App\Models\EmpresaModel;
 use App\Models\FondoModel;
+use App\Models\RendicionModel;
 use App\Models\SolicitudModel;
 use App\Models\UsuarioModel;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -93,6 +94,28 @@ final class FondosTest extends CIUnitTestCase
         $this->assertSame(12000.0, (float) $fondo['saldo']);
         $this->assertSame(12000.0, (float) $fondo['monto']);
         $this->assertSame('abierto', $fondo['estado']);
+
+        $this->assertFalse($servicio->deshacerEntrega($entrega['solicitud'], $luis)['ok']);
+        $deshecha = $servicio->deshacerEntrega($entrega['solicitud'], $ana);
+        $this->assertTrue($deshecha['ok'], implode(' ', $deshecha['errores']));
+        $this->assertSame('aceptada', $deshecha['solicitud']['estado']);
+        $this->assertNull($deshecha['solicitud']['entregada']);
+        $this->assertSame(0, model(FondoModel::class)->where('solicitud_id', $entrega['solicitud']['id'])->countAllResults());
+
+        $otra = $servicio->entregar($deshecha['solicitud'], $ana);
+        $fondo = model(FondoModel::class)->where('solicitud_id', $otra['solicitud']['id'])->first();
+        model(RendicionModel::class)->insert([
+            'empresa_id' => $empresa['id'],
+            'usuario_id' => $ana['id'],
+            'titulo'     => 'Con el fondo',
+            'nota'       => '',
+            'estado'     => 'abierta',
+            'creada'     => date('Y-m-d H:i:s'),
+            'fondo_id'   => $fondo['id'],
+        ]);
+        $ocupada = $servicio->deshacerEntrega($otra['solicitud'], $ana);
+        $this->assertFalse($ocupada['ok']);
+        $this->assertSame('entregada', model(SolicitudModel::class)->find($otra['solicitud']['id'])['estado']);
     }
 
     public function testLaPantallaMuestraElPedido(): void
