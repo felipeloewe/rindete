@@ -103,6 +103,68 @@ final class FondosTest extends CIUnitTestCase
         $this->assertSame('aceptada', model(SolicitudModel::class)->first()['estado']);
     }
 
+    public function testElMenuSeparaLoDelUsuarioDeLoDelAdministrador(): void
+    {
+        [$ana, $empresa] = $this->empresa();
+        $luis = $this->rendidor((int) $empresa['id']);
+
+        $admin = $this->withSession(['usuario_id' => $ana['id']])->get('panel');
+        $admin->assertOK();
+        $cuerpo = html_entity_decode($admin->getBody());
+        $this->assertStringContainsString('barra-admin', $cuerpo);
+        $this->assertStringContainsString('Parámetros', $cuerpo);
+        $this->assertStringContainsString('Administrador', $cuerpo);
+        $this->assertStringContainsString('<h2>Operación</h2>', $cuerpo);
+        $this->assertStringContainsString('<h2>Administración</h2>', $cuerpo);
+
+        $usuario = $this->withSession(['usuario_id' => $luis['id']])->get('panel');
+        $usuario->assertOK();
+        $cuerpo = html_entity_decode($usuario->getBody());
+        $this->assertStringNotContainsString('barra-admin', $cuerpo);
+        $this->assertStringNotContainsString('Parámetros', $cuerpo);
+        $this->assertStringContainsString('<h2>Mi trabajo</h2>', $cuerpo);
+        $this->assertStringContainsString('Usuario', $cuerpo);
+    }
+
+    public function testElAdministradorSinMarcaNoPideFondosNiGastos(): void
+    {
+        [$ana] = $this->empresa();
+        model(UsuarioModel::class)->update($ana['id'], ['rinde' => 0]);
+
+        foreach (['fondos' => 'Pedir fondo', 'gastos' => 'Nuevo gasto', 'panel' => 'Registrar un gasto'] as $ruta => $texto) {
+            $pagina = $this->withSession(['usuario_id' => $ana['id']])->get($ruta);
+            $pagina->assertOK();
+            $this->assertStringNotContainsString($texto, $pagina->getBody(), $ruta);
+        }
+    }
+
+    public function testQuienAceptaVeSuTurnoYElFlujoDeLaSolicitud(): void
+    {
+        [$ana, $empresa] = $this->empresa();
+        $luis = $this->rendidor((int) $empresa['id']);
+        model(AceptadorModel::class)->insert(['empresa_id' => $empresa['id'], 'usuario_id' => $luis['id'], 'orden' => 1]);
+        $categoria = model(CategoriaModel::class)->where('nombre', 'Transporte')->first();
+        $pedido = (new SolicitudServicio())->pedir($ana, $empresa, 'Pasajes a Temuco', '12000', (int) $categoria['id']);
+        $this->assertSame('en_aceptacion', $pedido['solicitud']['estado']);
+
+        $panel = $this->withSession(['usuario_id' => $luis['id']])->get('panel');
+        $this->assertStringContainsString('Fondos por aceptar', html_entity_decode($panel->getBody()));
+
+        $lista = $this->withSession(['usuario_id' => $luis['id']])->get('fondos');
+        $lista->assertOK();
+        $this->assertStringContainsString('Esperan tu aceptación', html_entity_decode($lista->getBody()));
+        $this->assertStringContainsString('Pasajes a Temuco', html_entity_decode($lista->getBody()));
+
+        $ficha = $this->withSession(['usuario_id' => $luis['id']])->get('fondos/' . $pedido['solicitud']['id']);
+        $ficha->assertOK();
+        $this->assertStringContainsString('Le toca decidir', html_entity_decode($ficha->getBody()));
+        $this->assertStringContainsString('Tu decisión', html_entity_decode($ficha->getBody()));
+
+        $deAna = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/' . $pedido['solicitud']['id']);
+        $this->assertStringNotContainsString('Tu decisión', html_entity_decode($deAna->getBody()));
+        $this->assertStringContainsString('Le toca decidir', html_entity_decode($deAna->getBody()));
+    }
+
     /**
      * @return array{0: array<string, mixed>, 1: array<string, mixed>}
      */

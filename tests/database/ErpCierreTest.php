@@ -422,6 +422,46 @@ final class ErpCierreTest extends CIUnitTestCase
         $pagina->assertSee('Pendiente');
     }
 
+    public function testLaNominaSigueLaFechaDeAceptacionYAvisaDeLasAtrasadas(): void
+    {
+        [$ana, $empresa] = $this->empresa();
+        model(UsuarioModel::class)->update($ana['id'], ['id_fiscal' => '12345678-5', 'cuenta_banco' => '12345678', 'banco_destino' => '016']);
+        $categoria = model(CategoriaModel::class)->where('empresa_id', $empresa['id'])->first();
+        $tarde = $this->solicitud($ana, $categoria, 'Pedida en octubre', 5000, 'aceptada', '2026-10-28 09:00:00');
+        model(SolicitudModel::class)->update($tarde, ['resuelta' => '2026-11-03 10:00:00']);
+        $this->solicitud($ana, $categoria, 'Aceptada en octubre', 7000, 'aceptada', '2026-10-15 09:00:00');
+
+        $servicio = new NominaFondos();
+        $noviembre = $servicio->pendientes((int) $empresa['id'], 2026, 11);
+        $this->assertCount(1, $noviembre);
+        $this->assertSame($tarde, (int) $noviembre[0]['id']);
+        $this->assertSame([['anio' => 2026, 'mes' => 10, 'cantidad' => 1]], $servicio->atrasadas((int) $empresa['id'], 2026, 11));
+        $this->assertSame([['anio' => 2026, 'mes' => 11, 'cantidad' => 1]], $servicio->atrasadas((int) $empresa['id'], 2026, 10));
+
+        $pagina = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/nomina?anio=2026&mes=11');
+        $pagina->assertOK();
+        $cuerpo = html_entity_decode($pagina->getBody());
+        $this->assertStringContainsString('Aceptadas en otros meses', $cuerpo);
+        $this->assertStringContainsString('Pedida en octubre', $cuerpo);
+        $this->assertStringContainsString('03/11/2026', $cuerpo);
+        $this->assertStringContainsString('12345678-5', $cuerpo);
+        $this->assertStringContainsString('1 pago', $cuerpo);
+    }
+
+    public function testLaNominaMarcaLosDatosQueFaltanAntesDeCrearla(): void
+    {
+        [$ana, $empresa] = $this->empresa();
+        $categoria = model(CategoriaModel::class)->where('empresa_id', $empresa['id'])->first();
+        $this->solicitud($ana, $categoria, 'Sin datos de pago', 5000, 'aceptada', '2026-11-03 09:00:00');
+
+        $pagina = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/nomina?anio=2026&mes=11');
+        $pagina->assertOK();
+        $cuerpo = html_entity_decode($pagina->getBody());
+        $this->assertStringContainsString('Sin cuenta', $cuerpo);
+        $this->assertStringContainsString('completa los datos de pago', $cuerpo);
+        $this->assertStringContainsString('disabled', $cuerpo);
+    }
+
     private function solicitud(array $usuario, array $categoria, string $motivo, float $monto, string $estado, string $creada): int
     {
         return (int) model(SolicitudModel::class)->insert([

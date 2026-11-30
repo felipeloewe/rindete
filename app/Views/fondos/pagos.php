@@ -9,6 +9,7 @@
         <p><?= esc($periodo) ?>. Pendiente espera la nómina. En proceso ya está creada en el banco. Pagado es lo que el banco registró, o lo que tesorería entregó a mano.</p>
     </div>
     <div class="lado">
+        <span class="rol rol-admin">Administración</span>
         <a class="boton claro" href="<?= base_url('fondos/nomina?' . $consulta) ?>">Nómina</a>
         <a class="boton" href="<?= base_url('fondos') ?>">Volver</a>
     </div>
@@ -35,6 +36,11 @@
 <?php if ($filas === []) : ?>
     <p class="bloque">Este mes no tiene fondos aceptados ni entregados.</p>
 <?php else : ?>
+    <section class="caja">
+    <div class="caja-cabeza">
+        <h2>Estado de cada pago</h2>
+        <span><?= esc($periodo) ?></span>
+    </div>
     <table class="tabla">
         <thead><tr><th>Persona</th><th>Motivo</th><th>Monto</th><th>Estado</th></tr></thead>
         <tbody>
@@ -48,5 +54,6 @@
             <?php endforeach ?>
         </tbody>
     </table>
+    </section>
 <?php endif ?>
 <?= $this->endSection() ?>

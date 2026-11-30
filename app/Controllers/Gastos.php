@@ -61,6 +61,7 @@ class Gastos extends BaseController
             'entradas'   => (new Recepcion())->pendientes($usuario),
             'yo'         => (int) $usuario['id'],
             'esAdmin'    => ($usuario['rol'] ?? '') === 'administrador',
+            'puedeRendir' => Planes::esRendidor($usuario),
         ]);
     }
 

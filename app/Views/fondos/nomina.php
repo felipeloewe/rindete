@@ -3,12 +3,39 @@
 <?= $this->section('etapa') ?>trabajo<?= $this->endSection() ?>
 
 <?= $this->section('content') ?>
+<?php
+    $dinero = static fn (float $monto, string $moneda): string => \App\Libraries\Montos::formato($monto, $moneda);
+    $periodo = $meses[(int) $mes] . ' ' . $anio;
+    $moneda = (string) ($pendientes[0]['moneda'] ?? 'CLP');
+    $total = array_sum(array_map(static fn (array $s): float => (float) $s['monto'], $pendientes));
+    $faltas = [];
+    foreach ($pendientes as $solicitud) {
+        $quien = (int) $solicitud['usuario_id'];
+        $falta = [];
+        if (($ruts[$quien] ?? '') === '') {
+            $falta[] = 'RUT';
+        }
+        if (($cuentas[$quien] ?? '') === '') {
+            $falta[] = 'cuenta';
+        }
+        if ($chile && ($bancosPersona[$quien] ?? '') === '') {
+            $falta[] = 'banco';
+        }
+        if ($falta !== []) {
+            $faltas[$quien] = ($nombres[$quien] ?? 'Una persona') . ': ' . implode(', ', $falta);
+        }
+    }
+?>
 <header class="pagina">
     <div>
         <h1>Nómina de fondos por rendir</h1>
-        <p>Si hay varias personas con un fondo aceptado, entran en una sola nómina. Crearla entrega el dinero y deja el fondo por rendir. El archivo es el de Pago de Nómina en Línea: texto separado por punto y coma, tipo de pago OTR. En el banco se carga como Texto, con separador punto y coma.</p>
+        <p>Junta las solicitudes aceptadas en un solo pago al banco. Al crearla, cada persona queda con su fondo por rendir.</p>
     </div>
-    <a class="boton" href="<?= base_url('fondos') ?>">Volver</a>
+    <div class="lado">
+        <span class="rol rol-admin">Administración</span>
+        <a class="boton claro" href="<?= base_url('fondos/pagos?anio=' . $anio . '&mes=' . $mes) ?>">Pagos</a>
+        <a class="boton" href="<?= base_url('fondos') ?>">Volver</a>
+    </div>
 </header>
 <section class="bloque">
     <form class="filtros" method="get" action="<?= base_url('fondos/nomina') ?>">
@@ -28,39 +55,56 @@
         </label>
         <button class="boton" type="submit">Ver</button>
     </form>
-    <?php if ($repetidas !== []) : ?>
-        <p>Hay solicitudes repetidas. Queda la primera y el resto no entra a la planilla.</p>
-        <table class="tabla">
-            <thead><tr><th>Persona</th><th>Motivo</th><th>Monto</th></tr></thead>
-            <tbody>
-                <?php foreach ($repetidas as $solicitud) : ?>
-                    <tr>
-                        <td><?= esc($nombres[(int) $solicitud['usuario_id']] ?? '') ?></td>
-                        <td><?= esc($solicitud['motivo']) ?></td>
-                        <td><?= esc(\App\Libraries\Montos::formato((float) $solicitud['monto'], (string) $solicitud['moneda'])) ?></td>
-                    </tr>
-                <?php endforeach ?>
-            </tbody>
-        </table>
-    <?php endif ?>
+</section>
+<?php if ($atrasadas !== []) : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Aceptadas en otros meses</h2>
+            <span>Siguen sin nómina. Entra al mes para pagarlas.</span>
+        </div>
+        <div class="saltos">
+            <?php foreach ($atrasadas as $grupo) : ?>
+                <a href="<?= base_url('fondos/nomina?anio=' . $grupo['anio'] . '&mes=' . $grupo['mes']) ?>"><?= esc($meses[$grupo['mes']] . ' ' . $grupo['anio']) ?> · <?= esc((string) $grupo['cantidad']) ?></a>
+            <?php endforeach ?>
+        </div>
+    </section>
+<?php endif ?>
+<section class="caja">
+    <div class="caja-cabeza">
+        <h2>Por pagar en <?= esc($periodo) ?></h2>
+        <span>Solicitudes aceptadas ese mes que todavía no entran a una nómina.</span>
+    </div>
     <?php if ($pendientes === []) : ?>
         <p>No hay solicitudes aceptadas de este mes fuera de una nómina.</p>
     <?php else : ?>
-        <table class="tabla">
-            <thead><tr><th>Persona</th><th>Banco</th><th>Cuenta del banco</th><th>Motivo</th><th>Monto</th></tr></thead>
-            <tbody>
-                <?php foreach ($pendientes as $solicitud) : ?>
-                    <?php $codigoBanco = $bancosPersona[(int) $solicitud['usuario_id']] ?? ''; ?>
+        <div class="tabla-ancha">
+            <table class="tabla">
+                <thead><tr><th>Persona</th><th>RUT</th><th>Banco</th><th>Cuenta del banco</th><th>Motivo</th><th>Aceptada</th><th>Monto</th></tr></thead>
+                <tbody>
+                    <?php foreach ($pendientes as $solicitud) : ?>
+                        <?php $quien = (int) $solicitud['usuario_id']; $codigoBanco = $bancosPersona[$quien] ?? ''; ?>
+                        <tr>
+                            <td><?= esc($nombres[$quien] ?? '') ?></td>
+                            <td><?= ($ruts[$quien] ?? '') !== '' ? esc($ruts[$quien]) : '<span class="falta">Falta</span>' ?></td>
+                            <td><?= $codigoBanco !== '' ? esc($codigoBanco . ' ' . ($bancos[$codigoBanco] ?? '')) : '<span class="falta">Sin banco</span>' ?></td>
+                            <td><?= ($cuentas[$quien] ?? '') !== '' ? esc($cuentas[$quien]) : '<span class="falta">Sin cuenta</span>' ?></td>
+                            <td><a href="<?= base_url('fondos/' . $solicitud['id']) ?>"><?= esc($solicitud['motivo']) ?></a></td>
+                            <td><?= esc(date('d/m/Y', strtotime((string) ($solicitud['resuelta'] ?? $solicitud['creada'])))) ?></td>
+                            <td><?= esc($dinero((float) $solicitud['monto'], (string) $solicitud['moneda'])) ?></td>
+                        </tr>
+                    <?php endforeach ?>
+                </tbody>
+                <tfoot>
                     <tr>
-                        <td><?= esc($nombres[(int) $solicitud['usuario_id']] ?? '') ?></td>
-                        <td><?= $codigoBanco !== '' ? esc($codigoBanco . ' ' . ($bancos[$codigoBanco] ?? '')) : 'Sin banco' ?></td>
-                        <td><?= ($cuentas[(int) $solicitud['usuario_id']] ?? '') !== '' ? esc($cuentas[(int) $solicitud['usuario_id']]) : 'Sin cuenta' ?></td>
-                        <td><?= esc($solicitud['motivo']) ?></td>
-                        <td><?= esc(\App\Libraries\Montos::formato((float) $solicitud['monto'], (string) $solicitud['moneda'])) ?></td>
+                        <td colspan="6"><?= esc((string) count($pendientes)) ?> <?= count($pendientes) === 1 ? 'pago' : 'pagos' ?></td>
+                        <td><?= esc($dinero((float) $total, $moneda)) ?></td>
                     </tr>
-                <?php endforeach ?>
-            </tbody>
-        </table>
+                </tfoot>
+            </table>
+        </div>
+        <?php if ($faltas !== []) : ?>
+            <p class="aviso mal">Antes de crearla, completa los datos de pago en <a href="<?= base_url('personas') ?>">Usuarios</a>. <?= esc(implode(' · ', $faltas)) ?>.</p>
+        <?php endif ?>
         <form method="post" action="<?= base_url('fondos/nomina') ?>">
             <?= csrf_field() ?>
             <input type="hidden" name="anio" value="<?= esc((string) $anio) ?>">
@@ -70,35 +114,64 @@
                     <input name="cuenta_cargo" inputmode="numeric" maxlength="12" required value="<?= esc(old('cuenta_cargo', $cuentaCargo)) ?>" placeholder="Cuenta de la empresa, hasta 12 números">
                 </label>
             <?php endif ?>
-            <button class="boton" type="submit">Crear en el banco</button>
+            <button class="boton" type="submit" <?= $faltas !== [] ? 'disabled' : '' ?>>Crear en el banco</button>
         </form>
     <?php endif ?>
 </section>
-<?php foreach ($nominas as $nomina) : ?>
-    <section class="bloque">
-        <div class="cabeza">
-            <h2>Nómina de fondos por rendir</h2>
-            <span><?= esc(\App\Libraries\Estados::nomina((string) $nomina['estado'])) ?><?= ($nomina['erp_ref'] ?? '') !== '' ? ' · ' . esc((string) $nomina['erp_ref']) : '' ?></span>
+<?php if ($repetidas !== []) : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Solicitudes repetidas</h2>
+            <span>Queda la primera. El resto no entra a la nómina.</span>
         </div>
-        <?php if ($chile) : ?>
-            <p>Cuenta de cargo <?= ($nomina['cuenta_cargo'] ?? '') !== '' ? esc((string) $nomina['cuenta_cargo']) : 'sin anotar' ?>.</p>
-            <p><a class="boton claro" href="<?= base_url('fondos/nomina/' . $nomina['id'] . '/archivo') ?>">Descargar archivo</a></p>
-        <?php endif ?>
         <table class="tabla">
-            <thead><tr><th>Persona</th><th>RUT</th><th>Banco</th><th>Cuenta del banco</th><th>Motivo</th><th>Monto</th></tr></thead>
+            <thead><tr><th>Persona</th><th>Motivo</th><th>Monto</th></tr></thead>
             <tbody>
-                <?php foreach ($nomina['lineas'] as $linea) : ?>
+                <?php foreach ($repetidas as $solicitud) : ?>
                     <tr>
-                        <td><?= esc($linea['nombre']) ?></td>
-                        <td><?= esc((string) $linea['rut']) ?></td>
-                        <td><?= esc((string) ($linea['banco_destino'] ?? '')) ?></td>
-                        <td><?= esc((string) ($linea['cuenta_banco'] ?? '')) ?></td>
-                        <td><?= esc($linea['motivo']) ?></td>
-                        <td><?= esc(\App\Libraries\Montos::formato((float) $linea['monto'], (string) $linea['moneda'])) ?></td>
+                        <td><?= esc($nombres[(int) $solicitud['usuario_id']] ?? '') ?></td>
+                        <td><a href="<?= base_url('fondos/' . $solicitud['id']) ?>"><?= esc($solicitud['motivo']) ?></a></td>
+                        <td><?= esc($dinero((float) $solicitud['monto'], (string) $solicitud['moneda'])) ?></td>
                     </tr>
                 <?php endforeach ?>
             </tbody>
         </table>
+    </section>
+<?php endif ?>
+<?php foreach ($nominas as $nomina) : ?>
+    <?php $sumaNomina = array_sum(array_map(static fn (array $l): float => (float) $l['monto'], $nomina['lineas'])); ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Nómina creada · <?= esc($periodo) ?></h2>
+            <span><?= esc(\App\Libraries\Estados::nomina((string) $nomina['estado'])) ?><?= ($nomina['erp_ref'] ?? '') !== '' ? ' · ' . esc((string) $nomina['erp_ref']) : '' ?></span>
+        </div>
+        <?php if ($chile) : ?>
+            <p>Cuenta de cargo <?= ($nomina['cuenta_cargo'] ?? '') !== '' ? esc((string) $nomina['cuenta_cargo']) : 'sin anotar' ?>. <a class="boton claro" href="<?= base_url('fondos/nomina/' . $nomina['id'] . '/archivo') ?>">Descargar archivo</a></p>
+        <?php endif ?>
+        <div class="tabla-ancha">
+            <table class="tabla">
+                <thead><tr><th>Persona</th><th>RUT</th><th>Banco</th><th>Cuenta del banco</th><th>Motivo</th><th>Monto</th></tr></thead>
+                <tbody>
+                    <?php foreach ($nomina['lineas'] as $linea) : ?>
+                        <?php $codigo = (string) ($linea['banco_destino'] ?? ''); ?>
+                        <tr>
+                            <td><?= esc($linea['nombre']) ?></td>
+                            <td><?= esc((string) $linea['rut']) ?></td>
+                            <td><?= esc(trim($codigo . ' ' . ($bancos[$codigo] ?? ''))) ?></td>
+                            <td><?= esc((string) ($linea['cuenta_banco'] ?? '')) ?></td>
+                            <td><?= esc($linea['motivo']) ?></td>
+                            <td><?= esc($dinero((float) $linea['monto'], (string) $linea['moneda'])) ?></td>
+                        </tr>
+                    <?php endforeach ?>
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="5"><?= esc((string) count($nomina['lineas'])) ?> <?= count($nomina['lineas']) === 1 ? 'pago' : 'pagos' ?></td>
+                        <td><?= esc($dinero($sumaNomina, (string) ($nomina['lineas'][0]['moneda'] ?? 'CLP'))) ?></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
     </section>
 <?php endforeach ?>
 <?= $this->endSection() ?>

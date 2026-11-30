@@ -3,34 +3,61 @@
 <?= $this->section('etapa') ?>trabajo<?= $this->endSection() ?>
 
 <?= $this->section('content') ?>
-<section class="bloque">
-    <div class="cabeza">
+<header class="pagina">
+    <div>
         <h1><?= esc($solicitud['motivo']) ?></h1>
-        <span class="<?= esc(\App\Libraries\Estados::claseSolicitud((string) $solicitud['estado']), 'attr') ?>"><?= esc(\App\Libraries\Estados::solicitud((string) $solicitud['estado'])) ?></span>
+        <p><span class="<?= esc(\App\Libraries\Estados::claseSolicitud((string) $solicitud['estado']), 'attr') ?>"><?= esc(\App\Libraries\Estados::solicitud((string) $solicitud['estado'])) ?></span></p>
+    </div>
+    <a class="boton claro" href="<?= base_url('fondos') ?>">Volver</a>
+</header>
+<section class="caja">
+    <div class="caja-cabeza">
+        <h2>La solicitud</h2>
     </div>
     <dl class="ficha">
         <div><dt>Persona</dt><dd><?= esc($nombres[(int) $solicitud['usuario_id']] ?? '') ?></dd></div>
         <div><dt>Gasto</dt><dd><?= esc($categoria['nombre'] ?? '') ?></dd></div>
         <div><dt>Monto</dt><dd><?= esc(\App\Libraries\Montos::formato((float) $solicitud['monto'], (string) $solicitud['moneda'])) ?></dd></div>
+        <div><dt>Pedida el</dt><dd><?= esc(date('d/m/Y', strtotime((string) $solicitud['creada']))) ?></dd></div>
         <?php if ($fondo !== null) : ?>
             <div><dt>Saldo por rendir</dt><dd><?= esc(\App\Libraries\Montos::formato((float) $fondo['saldo'], (string) $fondo['moneda'])) ?></dd></div>
         <?php endif ?>
-        <?php if ((int) ($solicitud['turno_usuario_id'] ?? 0) > 0) : ?>
-            <div><dt>Turno</dt><dd><?= esc($nombres[(int) $solicitud['turno_usuario_id']] ?? '') ?></dd></div>
-        <?php endif ?>
     </dl>
     <?php if ($solicitud['detalle'] !== '') : ?>
-        <p><?= esc($solicitud['detalle']) ?></p>
+        <p class="aviso nota"><?= esc($solicitud['detalle']) ?></p>
     <?php endif ?>
-    <?php if ($pasos !== []) : ?>
-        <ul>
-            <?php foreach ($pasos as $paso) : ?>
-                <li><?= esc($nombres[(int) $paso['usuario_id']] ?? '') ?> <?= $paso['decision'] === 'aceptada' ? 'aceptó' : 'rechazó' ?><?= $paso['detalle'] !== '' ? ': ' . esc($paso['detalle']) : '' ?></li>
+</section>
+<?php if ($flujo !== []) : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Aceptación</h2>
+            <span>En el orden del flujo de la empresa.</span>
+        </div>
+        <ol class="flujo">
+            <?php foreach ($flujo as $paso) : ?>
+                <li class="flujo-<?= esc(str_replace(['ó', ' '], ['o', '-'], $paso['estado']), 'attr') ?>">
+                    <strong><?= esc($nombres[$paso['usuario_id']] ?? '') ?></strong>
+                    <span>
+                        <?php if ($paso['estado'] === 'turno') : ?>
+                            Le toca decidir
+                        <?php elseif ($paso['estado'] === 'pendiente') : ?>
+                            Espera su turno
+                        <?php else : ?>
+                            <?= esc(ucfirst($paso['estado'])) ?> el <?= esc($paso['fecha']) ?><?= $paso['detalle'] !== '' ? ': ' . esc($paso['detalle']) : '' ?>
+                        <?php endif ?>
+                    </span>
+                </li>
             <?php endforeach ?>
-        </ul>
-    <?php endif ?>
-    <div class="acciones">
-        <?php if ($turno && $solicitud['estado'] === 'en_aceptacion') : ?>
+        </ol>
+    </section>
+<?php endif ?>
+<?php if ($turno && $solicitud['estado'] === 'en_aceptacion') : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Tu decisión</h2>
+            <span>Al aceptar, pasa a la siguiente persona del flujo o queda lista para entregar.</span>
+        </div>
+        <div class="acciones">
             <form class="plano" method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/aceptar') ?>">
                 <?= csrf_field() ?>
                 <button class="boton" type="submit">Aceptar</button>
@@ -40,14 +67,22 @@
                 <input name="detalle" maxlength="180" placeholder="Por qué la rechazas">
                 <button class="boton claro" type="submit">Rechazar</button>
             </form>
-        <?php endif ?>
-        <?php if ($esAdmin && $solicitud['estado'] === 'aceptada') : ?>
+        </div>
+    </section>
+<?php endif ?>
+<?php if ($esAdmin && $solicitud['estado'] === 'aceptada') : ?>
+    <section class="caja caja-admin">
+        <div class="caja-cabeza">
+            <h2>Entrega</h2>
+            <span>Solo el administrador entrega el fondo.</span>
+        </div>
+        <p>Lo normal es pagar con la <a href="<?= base_url('fondos/nomina') ?>">nómina</a>, que junta a todas las personas en un solo archivo del banco. Si ya entregaste este dinero por otro medio, márcalo aquí.</p>
+        <div class="acciones">
             <form class="plano" method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/entregar') ?>">
                 <?= csrf_field() ?>
-                <button class="boton" type="submit">Entregar fondo</button>
+                <button class="boton claro" type="submit">Ya lo entregué a mano</button>
             </form>
-        <?php endif ?>
-        <a class="boton claro" href="<?= base_url('fondos') ?>">Volver</a>
-    </div>
-</section>
+        </div>
+    </section>
+<?php endif ?>
 <?= $this->endSection() ?>
