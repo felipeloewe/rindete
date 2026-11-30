@@ -121,11 +121,14 @@ class CuentaGlobal
     /**
      * El traspaso a la cuenta secundaria entrega la solicitud aceptada del mismo monto.
      */
-    public function entregarPorTraspaso(int $empresaId, int $usuarioId, float $monto, string $moneda, string $track): ?int
+    public function entregarPorTraspaso(int $empresaId, int $usuarioId, float $monto, string $moneda, string $track, int $solicitudId = 0): ?int
     {
         $moneda = strtoupper(substr(trim($moneda), 0, 3));
         $track = mb_substr(trim($track), 0, 80);
         foreach (model(SolicitudModel::class)->where('empresa_id', $empresaId)->where('usuario_id', $usuarioId)->where('estado', 'aceptada')->orderBy('id', 'ASC')->findAll() as $solicitud) {
+            if ($solicitudId > 0 && (int) $solicitud['id'] !== $solicitudId) {
+                continue;
+            }
             if (strtoupper((string) $solicitud['moneda']) !== $moneda || abs((float) $solicitud['monto'] - $monto) >= 0.009) {
                 continue;
             }

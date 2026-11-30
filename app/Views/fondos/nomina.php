@@ -75,7 +75,7 @@
         <span>Solicitudes aceptadas ese mes que todavía no entran a una nómina.</span>
     </div>
     <?php if ($pendientes === []) : ?>
-        <p>No hay solicitudes aceptadas de este mes fuera de una nómina.</p>
+        <p><?= ($globales ?? []) !== [] ? 'Las solicitudes de este mes con billetera van a la nómina de Global66.' : 'No hay solicitudes aceptadas de este mes fuera de una nómina.' ?></p>
     <?php else : ?>
         <div class="tabla-ancha">
             <table class="tabla">
@@ -113,6 +113,99 @@
         </form>
     <?php endif ?>
 </section>
+<?php
+    $globales = $globales ?? [];
+    $nominasGlobal = $nominasGlobal ?? [];
+    $monedaGlobal = (string) ($globales[0]['moneda'] ?? 'CLP');
+    $totalGlobal = array_sum(array_map(static fn (array $s): float => (float) $s['monto'], $globales));
+?>
+<?php if ($globales !== [] || $nominasGlobal !== []) : ?>
+<section class="caja">
+    <div class="caja-cabeza">
+        <h2>Nómina Global66</h2>
+        <span>Agrupa a quienes tienen billetera. El total se carga en la cuenta principal para pasar a cada cuenta secundaria. No va al banco.</span>
+    </div>
+    <?php if ($globales === []) : ?>
+        <p>No hay solicitudes con billetera fuera de una nómina.</p>
+    <?php else : ?>
+        <div class="tabla-ancha">
+            <table class="tabla">
+                <thead><tr><th>Persona</th><th>Billetera</th><th>Motivo</th><th>Monto</th></tr></thead>
+                <tbody>
+                    <?php foreach ($globales as $solicitud) : ?>
+                        <tr>
+                            <td><?= esc($nombres[(int) $solicitud['usuario_id']] ?? '') ?></td>
+                            <td><?= esc((string) $solicitud['billetera']) ?></td>
+                            <td><a href="<?= base_url('fondos/' . $solicitud['id']) ?>"><?= esc($solicitud['motivo']) ?></a></td>
+                            <td><?= esc($dinero((float) $solicitud['monto'], (string) $solicitud['moneda'])) ?></td>
+                        </tr>
+                    <?php endforeach ?>
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="3">Para la cuenta principal · <?= esc((string) count($globales)) ?> <?= count($globales) === 1 ? 'pago' : 'pagos' ?></td>
+                        <td><?= esc($dinero((float) $totalGlobal, $monedaGlobal)) ?></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        <form method="post" action="<?= base_url('fondos/nomina/global') ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="anio" value="<?= esc((string) $anio) ?>">
+            <input type="hidden" name="mes" value="<?= esc((string) $mes) ?>">
+            <button class="boton" type="submit">Crear nómina Global</button>
+        </form>
+    <?php endif ?>
+</section>
+<?php foreach ($nominasGlobal as $nomina) : ?>
+    <?php
+        $sumaGlobal = array_sum(array_map(static fn (array $l): float => (float) $l['monto'], $nomina['lineas']));
+        $pendienteGlobal = false;
+        foreach ($nomina['lineas'] as $linea) {
+            if (trim((string) ($linea['track_id'] ?? '')) === '') {
+                $pendienteGlobal = true;
+            }
+        }
+    ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Nómina Global · <?= esc($periodo) ?></h2>
+            <span><?= esc(\App\Libraries\Estados::nomina((string) $nomina['estado'])) ?></span>
+        </div>
+        <p>El total se carga en la cuenta principal. Al consultar, la API confirma que el monto está en cada billetera.</p>
+        <?php if ($pendienteGlobal) : ?>
+            <form method="post" action="<?= base_url('fondos/nomina/' . $nomina['id'] . '/consultar') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="anio" value="<?= esc((string) $anio) ?>">
+                <input type="hidden" name="mes" value="<?= esc((string) $mes) ?>">
+                <button class="boton" type="submit">Consultar billeteras</button>
+            </form>
+        <?php endif ?>
+        <div class="tabla-ancha">
+            <table class="tabla">
+                <thead><tr><th>Persona</th><th>Billetera</th><th>Motivo</th><th>En la billetera</th><th>Monto</th></tr></thead>
+                <tbody>
+                    <?php foreach ($nomina['lineas'] as $linea) : ?>
+                        <tr>
+                            <td><?= esc($linea['nombre']) ?></td>
+                            <td><?= esc((string) ($linea['billetera'] ?? '')) ?></td>
+                            <td><?= esc($linea['motivo']) ?></td>
+                            <td><?= trim((string) ($linea['track_id'] ?? '')) !== '' ? 'En la billetera' : 'Pendiente' ?></td>
+                            <td><?= esc($dinero((float) $linea['monto'], (string) $linea['moneda'])) ?></td>
+                        </tr>
+                    <?php endforeach ?>
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="4">Para la cuenta principal</td>
+                        <td><?= esc($dinero($sumaGlobal, (string) ($nomina['lineas'][0]['moneda'] ?? 'CLP'))) ?></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </section>
+<?php endforeach ?>
+<?php endif ?>
 <?php if ($repetidas !== []) : ?>
     <section class="caja">
         <div class="caja-cabeza">

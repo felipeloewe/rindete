@@ -98,6 +98,8 @@ class Estados
             'confirmada' => 'El banco la registró',
             'cerrada'    => 'Creada en el banco',
             'consumida'  => 'El banco la registró',
+            'en_global'  => 'Por cargar en Global66',
+            'validada'   => 'Fondos en las billeteras',
         ][$estado] ?? $estado;
     }
 

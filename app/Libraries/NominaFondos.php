@@ -6,6 +6,7 @@ namespace App\Libraries;
 
 use App\Models\EmpresaModel;
 use App\Models\SolicitudModel;
+use App\Models\TarjetaModel;
 use App\Models\UsuarioModel;
 
 class NominaFondos
@@ -18,8 +19,21 @@ class NominaFondos
         if ($mes < 1 || $mes > 12) {
             return ['ok' => false, 'errores' => ['Elige un mes.']];
         }
-        $pendientes = $this->pendientes($empresaId, $anio, $mes);
+        $billeteras = $this->billeteras($empresaId);
+        $pendientes = [];
+        $globales = 0;
+        foreach ($this->pendientesMes($empresaId, $anio, $mes) as $solicitud) {
+            if (($billeteras[(int) $solicitud['usuario_id']] ?? '') !== '') {
+                $globales++;
+                continue;
+            }
+            $pendientes[] = $solicitud;
+        }
         if ($pendientes === []) {
+            if ($globales > 0) {
+                return ['ok' => false, 'errores' => ['Esas solicitudes tienen billetera Global66. Van a la nómina de Global, no al banco.']];
+            }
+
             return ['ok' => false, 'errores' => ['No hay solicitudes aceptadas de este mes para la nómina de fondos por rendir.']];
         }
         $personas = [];
@@ -58,6 +72,7 @@ class NominaFondos
             'empresa_id' => $empresaId,
             'anio'       => $anio,
             'mes'        => $mes,
+            'medio'      => 'banco',
             'estado'       => 'en_banco',
             'erp_ref'      => '',
             'cuenta_cargo' => '',
@@ -98,6 +113,134 @@ class NominaFondos
         $db->transComplete();
 
         return ['ok' => true, 'errores' => [], 'avisos' => $avisos, 'id' => $id];
+    }
+
+    /**
+     * Junta las solicitudes de quienes tienen billetera. No paga por el banco
+     * ni abre el fondo: eso lo confirma la consulta a la API.
+     *
+     * @return array{ok: bool, errores: list<string>, id?: int}
+     */
+    public function cerrarGlobal(int $empresaId, int $anio, int $mes): array
+    {
+        if ($mes < 1 || $mes > 12) {
+            return ['ok' => false, 'errores' => ['Elige un mes.']];
+        }
+        $billeteras = $this->billeteras($empresaId);
+        $pendientes = [];
+        foreach ($this->pendientesMes($empresaId, $anio, $mes) as $solicitud) {
+            $billetera = $billeteras[(int) $solicitud['usuario_id']] ?? '';
+            if ($billetera === '') {
+                continue;
+            }
+            $solicitud['billetera'] = $billetera;
+            $pendientes[] = $solicitud;
+        }
+        if ($pendientes === []) {
+            return ['ok' => false, 'errores' => ['No hay solicitudes aceptadas de personas con billetera Global66.']];
+        }
+        $personas = [];
+        foreach (model(UsuarioModel::class)->where('empresa_id', $empresaId)->findAll() as $persona) {
+            $personas[(int) $persona['id']] = $persona;
+        }
+        $ahora = date('Y-m-d H:i:s');
+        $db = db_connect();
+        $db->transException(true)->transStart();
+        $db->table('nominas')->insert([
+            'empresa_id'   => $empresaId,
+            'anio'         => $anio,
+            'mes'          => $mes,
+            'medio'        => 'global',
+            'estado'       => 'en_global',
+            'erp_ref'      => '',
+            'cuenta_cargo' => '',
+            'creada'       => $ahora,
+            'consumida'    => null,
+        ]);
+        $id = (int) $db->insertID();
+        foreach ($pendientes as $solicitud) {
+            $persona = $personas[(int) $solicitud['usuario_id']] ?? null;
+            $db->table('nomina_lineas')->insert([
+                'nomina_id'     => $id,
+                'solicitud_id'  => (int) $solicitud['id'],
+                'usuario_id'    => (int) $solicitud['usuario_id'],
+                'nombre'        => is_array($persona) ? (string) $persona['nombre'] : '',
+                'rut'           => is_array($persona) ? (string) ($persona['id_fiscal'] ?? '') : '',
+                'cuenta_banco'  => '',
+                'banco_destino' => '',
+                'billetera'     => (string) $solicitud['billetera'],
+                'track_id'      => '',
+                'motivo'        => (string) $solicitud['motivo'],
+                'monto'         => $solicitud['monto'],
+                'moneda'        => (string) $solicitud['moneda'],
+            ]);
+        }
+        $db->transComplete();
+
+        return ['ok' => true, 'errores' => [], 'id' => $id];
+    }
+
+    /**
+     * Cada abono pagado, del mismo monto, confirma el fondo de esa billetera.
+     *
+     * @param array<string, list<array<string, mixed>>> $movimientosPorBilletera
+     *
+     * @return array{ok: bool, errores: list<string>, avisos: list<string>, validadas: int, total: int}
+     */
+    public function validar(int $empresaId, int $id, array $movimientosPorBilletera): array
+    {
+        $nomina = $this->una($empresaId, $id);
+        if ($nomina === null || (string) ($nomina['medio'] ?? 'banco') !== 'global') {
+            return ['ok' => false, 'errores' => ['Esa nómina no es de Global66.'], 'avisos' => [], 'validadas' => 0, 'total' => 0];
+        }
+        $usados = [];
+        foreach (db_connect()->table('nomina_lineas')->select('nomina_lineas.track_id')->join('nominas', 'nominas.id = nomina_lineas.nomina_id')->where('nominas.empresa_id', $empresaId)->get()->getResultArray() as $fila) {
+            $track = trim((string) ($fila['track_id'] ?? ''));
+            if ($track !== '') {
+                $usados[$track] = true;
+            }
+        }
+        foreach (db_connect()->table('movimientos_medio')->select('externo_id')->where('empresa_id', $empresaId)->where('proveedor', 'global66')->where('estado', 'en_cuenta')->get()->getResultArray() as $fila) {
+            $externo = (string) ($fila['externo_id'] ?? '');
+            if (str_starts_with($externo, 'g66-mov-')) {
+                $usados[substr($externo, 8)] = true;
+            }
+        }
+        $cuentas = new CuentaGlobal();
+        $avisos = [];
+        $validadas = 0;
+        foreach ($nomina['lineas'] as $linea) {
+            if (trim((string) ($linea['track_id'] ?? '')) !== '') {
+                $validadas++;
+                continue;
+            }
+            $billetera = (string) ($linea['billetera'] ?? '');
+            $calce = $this->abonoQueCalza($movimientosPorBilletera[$billetera] ?? [], (float) $linea['monto'], (string) $linea['moneda'], $usados);
+            if ($calce === null) {
+                $avisos[] = 'A ' . $linea['nombre'] . ' todavía no le llega el abono de ' . $linea['motivo'] . ' en la billetera ' . $billetera . '.';
+                continue;
+            }
+            $fondoId = $cuentas->entregarPorTraspaso($empresaId, (int) $linea['usuario_id'], (float) $linea['monto'], (string) $linea['moneda'], $calce['track'], (int) $linea['solicitud_id']);
+            if ($fondoId === null) {
+                $avisos[] = 'El abono de ' . $linea['nombre'] . ' no calza con una solicitud aceptada.';
+                continue;
+            }
+            db_connect()->table('nomina_lineas')->where('id', $linea['id'])->update(['track_id' => $calce['track']]);
+            db_connect()->table('movimientos_medio')
+                ->where('empresa_id', $empresaId)
+                ->where('proveedor', 'global66')
+                ->where('externo_id', 'g66-mov-' . $calce['movimiento'])
+                ->update(['estado' => 'en_cuenta', 'fondo_id' => $fondoId]);
+            $usados[$calce['track']] = true;
+            $usados[$calce['movimiento']] = true;
+            $validadas++;
+        }
+        $total = count($nomina['lineas']);
+        if ($total > 0 && $validadas === $total) {
+            db_connect()->table('nominas')->where('id', $id)->update(['estado' => 'validada']);
+        }
+
+        return ['ok' => true, 'errores' => [], 'avisos' => $avisos, 'validadas' => $validadas, 'total' => $total];
     }
 
     /**
@@ -144,6 +287,9 @@ class NominaFondos
         if ($nomina === null) {
             return ['ok' => false, 'errores' => ['No encontramos esa nómina.'], 'contenido' => '', 'nombre' => ''];
         }
+        if ((string) ($nomina['medio'] ?? 'banco') === 'global') {
+            return ['ok' => false, 'errores' => ['Esta nómina es de Global66. No se descarga para el banco.'], 'contenido' => '', 'nombre' => ''];
+        }
         $empresa = model(EmpresaModel::class)->find($empresaId);
         if (! is_array($empresa) || (string) $empresa['pais'] !== 'CL') {
             return ['ok' => false, 'errores' => ['El archivo de Pago de Nómina en Línea está definido para Chile.'], 'contenido' => '', 'nombre' => ''];
@@ -161,9 +307,121 @@ class NominaFondos
      */
     public function pendientes(int $empresaId, int $anio, int $mes): array
     {
+        return $this->sinBilletera($empresaId, $this->pendientesMes($empresaId, $anio, $mes));
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function pendientesGlobal(int $empresaId, int $anio, int $mes): array
+    {
+        $billeteras = $this->billeteras($empresaId);
+        $salida = [];
+        foreach ($this->pendientesMes($empresaId, $anio, $mes) as $solicitud) {
+            $billetera = $billeteras[(int) $solicitud['usuario_id']] ?? '';
+            if ($billetera === '') {
+                continue;
+            }
+            $solicitud['billetera'] = $billetera;
+            $salida[] = $solicitud;
+        }
+
+        return $salida;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function billeterasDe(int $empresaId): array
+    {
+        return $this->billeteras($empresaId);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function pendientesMes(int $empresaId, int $anio, int $mes): array
+    {
         [$entran] = $this->separar($this->aceptadas($empresaId, $anio, $mes));
 
         return $entran;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $items
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function sinBilletera(int $empresaId, array $items): array
+    {
+        $billeteras = $this->billeteras($empresaId);
+
+        return array_values(array_filter(
+            $items,
+            static fn (array $item): bool => ($billeteras[(int) $item['usuario_id']] ?? '') === '',
+        ));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function billeteras(int $empresaId): array
+    {
+        $salida = [];
+        foreach (model(TarjetaModel::class)->where('empresa_id', $empresaId)->where('emisor', 'global66')->where('activa', 1)->findAll() as $tarjeta) {
+            $titular = (int) ($tarjeta['titular_id'] ?? 0);
+            $billetera = trim((string) ($tarjeta['billetera'] ?? ''));
+            if ($titular > 0 && $billetera !== '') {
+                $salida[$titular] = $billetera;
+            }
+        }
+
+        return $salida;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $movimientos
+     * @param array<string, true>        $usados
+     *
+     * @return array{track: string, movimiento: string}|null
+     */
+    private function abonoQueCalza(array $movimientos, float $monto, string $moneda, array $usados): ?array
+    {
+        $moneda = strtoupper(substr(trim($moneda), 0, 3));
+        foreach ($movimientos as $movimiento) {
+            if (! is_array($movimiento) || ! isset($movimiento['id'])) {
+                continue;
+            }
+            $tipo = strtoupper((string) ($movimiento['type'] ?? ''));
+            $clase = strtoupper((string) ($movimiento['typeMovement'] ?? ''));
+            $categoria = strtoupper((string) ($movimiento['category'] ?? ''));
+            if ($clase !== 'DEPOSIT' && $categoria !== 'PAY_IN') {
+                continue;
+            }
+            if (str_contains($tipo, 'FEE') || $tipo === 'GMF_FEE' || $tipo === 'EXCHANGE') {
+                continue;
+            }
+            if (strtoupper((string) ($movimiento['status'] ?? '')) !== 'PAID') {
+                continue;
+            }
+            $valor = abs((float) ($movimiento['amount'] ?? 0));
+            $codigo = strtoupper(substr(trim((string) ($movimiento['currencyCode'] ?? 'CLP')), 0, 3));
+            if ($valor < 0.009 || abs($valor - $monto) >= 0.009 || $codigo !== $moneda) {
+                continue;
+            }
+            $id = trim((string) $movimiento['id']);
+            $track = trim((string) ($movimiento['trackId'] ?? ''));
+            if ($track === '') {
+                $track = $id;
+            }
+            if ($id === '' || isset($usados[$track]) || isset($usados[$id])) {
+                continue;
+            }
+
+            return ['track' => mb_substr($track, 0, 80), 'movimiento' => $id];
+        }
+
+        return null;
     }
 
     /**
@@ -207,7 +465,7 @@ class NominaFondos
             ->findAll();
         foreach ($solicitudes as $solicitud) {
             $estadoNomina = $enNomina[(int) $solicitud['id']] ?? '';
-            if ($estadoNomina === 'confirmada' || $estadoNomina === 'consumida') {
+            if (in_array($estadoNomina, ['confirmada', 'consumida', 'validada'], true)) {
                 $pago = 'pagado';
             } elseif ($estadoNomina !== '') {
                 $pago = 'en_proceso';

@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\BancosChile;
+use App\Libraries\Global66Cuenta;
+use App\Libraries\MediosConexion;
 use App\Libraries\Planes;
 use App\Libraries\Roles;
 use App\Libraries\NominaFondos;
 use App\Libraries\Paises;
 use App\Libraries\Sesion;
 use App\Libraries\SolicitudServicio;
+use App\Libraries\TrazadorMedios;
 use App\Models\CategoriaModel;
 use App\Models\FondoModel;
 use App\Models\SolicitudModel;
+use App\Models\TarjetaModel;
 use App\Models\UsuarioModel;
 
 class Fondos extends BaseController
@@ -57,6 +61,15 @@ class Fondos extends BaseController
             return $this->soloAdmin();
         }
         $servicio = new NominaFondos();
+        $banco = [];
+        $global = [];
+        foreach ($servicio->delMes((int) $empresa['id'], $anio, $mes) as $nomina) {
+            if ((string) ($nomina['medio'] ?? 'banco') === 'global') {
+                $global[] = $nomina;
+                continue;
+            }
+            $banco[] = $nomina;
+        }
 
         return view('fondos/nomina', [
             'anio'        => $anio,
@@ -64,8 +77,10 @@ class Fondos extends BaseController
             'meses'       => $this->meses(),
             'anios'       => range((int) date('Y') + 1, (int) date('Y') - 4),
             'pendientes'  => $servicio->pendientes((int) $empresa['id'], $anio, $mes),
+            'globales'    => $servicio->pendientesGlobal((int) $empresa['id'], $anio, $mes),
             'repetidas'   => $servicio->repetidas((int) $empresa['id'], $anio, $mes),
-            'nominas'     => $servicio->delMes((int) $empresa['id'], $anio, $mes),
+            'nominas'     => $banco,
+            'nominasGlobal' => $global,
             'nombres'      => $this->nombres((int) $empresa['id']),
             'ruts'         => $this->ruts((int) $empresa['id']),
             'atrasadas'    => $servicio->atrasadas((int) $empresa['id'], $anio, $mes),
@@ -133,6 +148,77 @@ class Fondos extends BaseController
         return redirect()->to($vuelta)
             ->with('ok', 'Nómina creada. Cada persona queda con su fondo por rendir. El archivo ya se puede descargar.')
             ->with('avisos', $resultado['avisos'] ?? []);
+    }
+
+    public function cerrarNominaGlobal()
+    {
+        [$usuario, $empresa, $anio, $mes] = $this->adminPeriodo(true);
+        if ($usuario === null || $empresa === null) {
+            return $this->soloAdmin();
+        }
+        $resultado = (new NominaFondos())->cerrarGlobal((int) $empresa['id'], $anio, $mes);
+        $vuelta = '/fondos/nomina?anio=' . $anio . '&mes=' . $mes;
+        if (! $resultado['ok']) {
+            return redirect()->to($vuelta)->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to($vuelta)->with('ok', 'Nómina Global creada. El total se carga en la cuenta principal y de ahí pasa a cada billetera.');
+    }
+
+    public function consultarNominaGlobal(int $id)
+    {
+        [$usuario, $empresa, $anio, $mes] = $this->adminPeriodo(true);
+        if ($usuario === null || $empresa === null) {
+            return $this->soloAdmin();
+        }
+        $vuelta = '/fondos/nomina?anio=' . $anio . '&mes=' . $mes;
+        $servicio = new NominaFondos();
+        $nomina = $servicio->una((int) $empresa['id'], $id);
+        if ($nomina === null || (string) ($nomina['medio'] ?? 'banco') !== 'global') {
+            return redirect()->to($vuelta)->with('errores', ['Esa nómina no es de Global66.']);
+        }
+        $medio = (new MediosConexion())->de((int) $empresa['id'], 'global66');
+        if ($medio === null) {
+            return redirect()->to($vuelta)->with('error', 'Primero guarda la conexión de Global66.');
+        }
+        $token = (new MediosConexion())->tokenConsulta($medio);
+        if ($token === '') {
+            return redirect()->to($vuelta)->with('error', 'Pega el token de consulta de Global66 para confirmar las billeteras.');
+        }
+        $billeteras = [];
+        foreach ($nomina['lineas'] as $linea) {
+            $billetera = trim((string) ($linea['billetera'] ?? ''));
+            if ($billetera !== '') {
+                $billeteras[$billetera] = true;
+            }
+        }
+        $porBilletera = [];
+        $trazador = new TrazadorMedios();
+        foreach (array_keys($billeteras) as $billetera) {
+            $consulta = (new Global66Cuenta())->consultar($token, $billetera);
+            if (! $consulta['ok']) {
+                return redirect()->to($vuelta)->with('error', $consulta['errores'][0]);
+            }
+            $porBilletera[$billetera] = $consulta['movements'];
+            $tarjeta = model(TarjetaModel::class)
+                ->where('empresa_id', $empresa['id'])
+                ->where('emisor', 'global66')
+                ->where('billetera', $billetera)
+                ->where('activa', 1)
+                ->first();
+            if (is_array($tarjeta)) {
+                $trazador->incorporar((int) $empresa['id'], (int) $tarjeta['id'], $consulta['movements']);
+            }
+        }
+        $resultado = $servicio->validar((int) $empresa['id'], $id, $porBilletera);
+        if (! $resultado['ok']) {
+            return redirect()->to($vuelta)->with('errores', $resultado['errores']);
+        }
+        $texto = $resultado['validadas'] === $resultado['total']
+            ? 'Los fondos están en las billeteras.'
+            : 'Quedaron ' . $resultado['validadas'] . ' de ' . $resultado['total'] . ' en las billeteras.';
+
+        return redirect()->to($vuelta)->with('ok', $texto)->with('avisos', $resultado['avisos']);
     }
 
     public function nueva()

@@ -29,14 +29,7 @@ class TrazadorMedios
      */
     public function global66(int $empresaId, array $cuerpo): void
     {
-        $data = $cuerpo['data'] ?? null;
-        if (is_array($data) && isset($data['transactionId'])) {
-            $this->abonoGlobal($empresaId, $data);
-        }
-        $payload = $cuerpo['payload'] ?? null;
-        if (is_array($payload) && isset($payload['transactionId'])) {
-            $this->remesaGlobal($empresaId, $payload);
-        }
+        unset($empresaId, $cuerpo);
     }
 
     /**
@@ -77,13 +70,22 @@ class TrazadorMedios
             $comision = str_contains($tipo, 'FEE') || $tipo === 'GMF_FEE';
             $cambio = $tipo === 'EXCHANGE';
             $pagado = strtoupper((string) ($movimiento['status'] ?? '')) === 'PAID';
+            $monto = abs((float) ($movimiento['amount'] ?? 0));
+            $moneda = $this->moneda((string) ($movimiento['currencyCode'] ?? 'CLP'));
             $estado = 'trazado';
-            if ($sentido === 'cargo' && $pagado && ! $comision && ! $cambio && (int) $tarjeta['exclusiva'] === 1) {
+            $fondoId = null;
+            if ($sentido === 'cargo' && $pagado && ! $comision && ! $cambio && (int) $tarjeta['exclusiva'] === 1 && $monto > 0) {
                 $estado = 'por_rendir';
             }
-            $monto = abs((float) ($movimiento['amount'] ?? 0));
-            if ($estado === 'por_rendir' && $monto <= 0) {
-                $estado = 'trazado';
+            if ($sentido === 'abono' && $pagado && ! $comision && ! $cambio && $monto > 0 && $tarjeta['titular_id'] !== null) {
+                $track = trim((string) ($movimiento['trackId'] ?? ''));
+                if ($track === '') {
+                    $track = trim((string) $movimiento['id']);
+                }
+                $fondoId = (new CuentaGlobal())->porTrack($empresaId, (int) $tarjeta['titular_id'], $track);
+                if ($fondoId !== null) {
+                    $estado = 'en_cuenta';
+                }
             }
             $detalle = trim((string) ($movimiento['comment'] ?? $movimiento['nameCommerce'] ?? $movimiento['type'] ?? 'Movimiento'));
             $clave = 'g66-mov-' . $movimiento['id'];
@@ -96,10 +98,11 @@ class TrazadorMedios
                 $tarjeta['titular_id'] !== null ? (int) $tarjeta['titular_id'] : null,
                 $sentido,
                 $monto,
-                $this->moneda((string) ($movimiento['currencyCode'] ?? 'CLP')),
+                $moneda,
                 $detalle === '' ? 'Movimiento' : $detalle,
                 $estado,
                 $this->fecha((string) ($movimiento['date'] ?? '')),
+                $fondoId,
             );
             if ($antes === null) {
                 $nuevos++;
@@ -245,89 +248,6 @@ class TrazadorMedios
     }
 
     /**
-     * @param array<string, mixed> $data
-     */
-    private function abonoGlobal(int $empresaId, array $data): void
-    {
-        $clave = 'g66-abono-' . $data['transactionId'];
-        $ya = $this->existe($empresaId, 'global66', $clave);
-        if (is_array($ya) && (string) $ya['estado'] === 'en_cuenta') {
-            return;
-        }
-        $tarjeta = $this->porReferencia($empresaId, 'global66', (string) ($data['customerId'] ?? ''));
-        $detalle = trim((string) ($data['thirdPartyClientName'] ?? 'Abono'));
-        $estadoPago = (string) ($data['status'] ?? '');
-        $moneda = $this->moneda((string) ($data['originCurrencyCode'] ?? 'CLP'));
-        $track = trim((string) ($data['trackId'] ?? ''));
-        if ($track === '') {
-            $track = trim((string) ($data['transactionId'] ?? ''));
-        }
-        $estado = 'trazado';
-        $fondoId = null;
-        if (strtoupper($estadoPago) === 'REJECTED') {
-            $detalle = 'Abono rechazado';
-        } elseif ($tarjeta !== null && $tarjeta['titular_id'] !== null) {
-            $cuentas = new CuentaGlobal();
-            $titularId = (int) $tarjeta['titular_id'];
-            $monto = (float) ($data['originAmount'] ?? 0);
-            $fondoId = $cuentas->confirmarLlegada($empresaId, $titularId, $monto, $moneda, $track);
-            if ($fondoId === null) {
-                $fondoId = $cuentas->entregarPorTraspaso($empresaId, $titularId, $monto, $moneda, $track);
-            }
-            if ($fondoId === null) {
-                $fondoId = $cuentas->porTrack($empresaId, $titularId, $track);
-            }
-            $estado = $fondoId !== null ? 'en_cuenta' : 'sin_nomina';
-        }
-        $this->anotar(
-            $empresaId,
-            'global66',
-            $clave,
-            $tarjeta === null ? null : (int) $tarjeta['id'],
-            $tarjeta === null || $tarjeta['titular_id'] === null ? null : (int) $tarjeta['titular_id'],
-            'abono',
-            (float) ($data['originAmount'] ?? 0),
-            $moneda,
-            $detalle === '' ? 'Abono' : $detalle,
-            $estado,
-            date('Y-m-d H:i:s'),
-            $fondoId,
-        );
-    }
-
-    /**
-     * @param array<string, mixed> $payload
-     */
-    private function remesaGlobal(int $empresaId, array $payload): void
-    {
-        $tarjeta = $this->porReferencia($empresaId, 'global66', (string) ($payload['customerId'] ?? ''));
-        $status = strtolower((string) ($payload['status'] ?? ''));
-        $monto = (float) ($payload['destinyAmount'] ?? $payload['originAmount'] ?? 0);
-        $moneda = (string) ($payload['destinyCurrencyCode'] ?? $payload['originCurrencyCode'] ?? 'CLP');
-        $detalle = trim((string) ($payload['purpose'] ?? 'Remesa'));
-        $estado = 'trazado';
-        if ($status === 'rejected') {
-            $detalle = 'Remesa rechazada';
-        } elseif ($status === 'successful' && $tarjeta !== null && (int) $tarjeta['exclusiva'] === 1 && $monto > 0) {
-            $estado = 'por_rendir';
-        }
-        $clave = 'g66-remesa-' . $payload['transactionId'];
-        $this->anotar(
-            $empresaId,
-            'global66',
-            $clave,
-            $tarjeta === null ? null : (int) $tarjeta['id'],
-            $tarjeta === null || $tarjeta['titular_id'] === null ? null : (int) $tarjeta['titular_id'],
-            'cargo',
-            $monto,
-            $this->moneda($moneda),
-            $detalle === '' ? 'Remesa' : $detalle,
-            $estado,
-            $this->fecha((string) ($payload['createdAt'] ?? '')),
-        );
-    }
-
-    /**
      * @return array{ok: bool, errores: list<string>, fondo?: array<string, mixed>}
      */
     private function fondoParaCargo(int $empresaId, int $usuarioId, float $monto, string $moneda, int $fondoId): array
@@ -396,25 +316,6 @@ class TrazadorMedios
     /**
      * @return array<string, mixed>|null
      */
-    private function porReferencia(int $empresaId, string $emisor, string $referencia): ?array
-    {
-        $referencia = trim($referencia);
-        if ($referencia === '') {
-            return null;
-        }
-        $fila = model(TarjetaModel::class)
-            ->where('empresa_id', $empresaId)
-            ->where('emisor', $emisor)
-            ->where('referencia', $referencia)
-            ->where('activa', 1)
-            ->first();
-
-        return is_array($fila) ? $fila : null;
-    }
-
-    /**
-     * @return array<string, mixed>|null
-     */
     private function tarjeta(int $empresaId, int $tarjetaId): ?array
     {
         $fila = model(TarjetaModel::class)->find($tarjetaId);
@@ -460,7 +361,7 @@ class TrazadorMedios
 
             return;
         }
-        if (in_array((string) $actual['estado'], ['en_rendicion', 'comercio'], true)) {
+        if (in_array((string) $actual['estado'], ['en_rendicion', 'comercio', 'en_cuenta'], true)) {
             return;
         }
         if ((string) $actual['estado'] === 'por_rendir' && $estado !== 'por_rendir') {

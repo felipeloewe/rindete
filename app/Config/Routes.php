@@ -75,6 +75,8 @@ $routes->group('', ['filter' => 'auth'], static function (RouteCollection $route
     $routes->get('fondos/pagos', 'Fondos::pagos');
     $routes->get('fondos/nomina', 'Fondos::nomina');
     $routes->post('fondos/nomina', 'Fondos::cerrarNomina');
+    $routes->post('fondos/nomina/global', 'Fondos::cerrarNominaGlobal');
+    $routes->post('fondos/nomina/(:num)/consultar', 'Fondos::consultarNominaGlobal/$1');
     $routes->get('fondos/nomina/(:num)/archivo', 'Fondos::archivoNomina/$1');
     $routes->get('fondos/nueva', 'Fondos::nueva');
     $routes->post('fondos', 'Fondos::crear');

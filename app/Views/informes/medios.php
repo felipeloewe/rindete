@@ -6,7 +6,7 @@
 <header class="pagina">
     <div>
         <h1><?= esc($pieza['titulo']) ?></h1>
-        <p><?= esc($periodo) ?>. Cada rendidor tiene su cuenta Global66. El abono de la cuenta secundaria entrega el fondo pedido. El cargo queda aquí hasta que esa persona lo rinde en ese fondo.</p>
+        <p><?= esc($periodo) ?>. Cada rendidor tiene su cuenta Global66. Al consultar la nómina Global, la API confirma el abono en cada billetera. El cargo queda aquí hasta que esa persona lo rinde en ese fondo.</p>
     </div>
     <a class="boton" href="<?= base_url('informes?' . $consulta) ?>">Volver</a>
 </header>

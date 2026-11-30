@@ -557,7 +557,7 @@ class Parametros extends BaseController
         }
         $medio = (new MediosConexion())->de((int) $empresa['id'], 'global66');
         if ($medio === null) {
-            return redirect()->to('/parametros/tarjetas')->with('error', 'Primero guarda la conexión de Global66, con la clave del webhook.');
+            return redirect()->to('/parametros/tarjetas')->with('error', 'Primero guarda la conexión de Global66.');
         }
         $token = (new MediosConexion())->tokenConsulta($medio);
         if ($token === '') {

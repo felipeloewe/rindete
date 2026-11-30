@@ -125,47 +125,49 @@ final class MediosTarjetaTest extends CIUnitTestCase
                 ],
             ]);
         $abono->assertOK();
-        $filaAbono = db_connect()->table('movimientos_medio')->where('externo_id', 'g66-abono-34567687')->get()->getRowArray();
+        $this->assertSame(0, db_connect()->table('movimientos_medio')->countAllResults());
+
+        (new TrazadorMedios())->incorporar((int) $empresa['id'], (int) $tarjeta['id'], [
+            [
+                'id'           => 34567687,
+                'amount'       => 150,
+                'status'       => 'PAID',
+                'type'         => 'PAY_IN',
+                'typeMovement' => 'DEPOSIT',
+                'comment'      => 'Acme S.A.',
+                'currencyCode' => 'CLP',
+                'date'         => date('c'),
+            ],
+            [
+                'id'           => 88,
+                'amount'       => 4990,
+                'status'       => 'PAID',
+                'type'         => 'PURCHASE',
+                'typeMovement' => 'WITHDRAWAL',
+                'comment'      => 'Viático',
+                'currencyCode' => 'CLP',
+                'date'         => date('c'),
+            ],
+        ]);
+        $filaAbono = db_connect()->table('movimientos_medio')->where('externo_id', 'g66-mov-34567687')->get()->getRowArray();
         $this->assertSame('abono', $filaAbono['sentido']);
-        $this->assertSame('sin_nomina', $filaAbono['estado']);
+        $this->assertSame('trazado', $filaAbono['estado']);
         $this->assertSame((int) $tarjeta['id'], (int) $filaAbono['tarjeta_id']);
-
-        $creada = $this->withBodyFormat('json')
-            ->withHeaders(['x-api-key' => 'clave-global'])
-            ->post('webhooks/global66/' . $medio['clave'], [
-                'event'   => 'RMT - Transaction',
-                'payload' => [
-                    'transactionId'        => 88,
-                    'status'               => 'created',
-                    'destinyAmount'        => 4990,
-                    'destinyCurrencyCode'  => 'CLP',
-                    'customerId'           => '2000000584',
-                    'purpose'              => 'Viático',
-                    'createdAt'            => date('c'),
-                ],
-            ]);
-        $creada->assertOK();
-        $this->assertSame('trazado', db_connect()->table('movimientos_medio')->where('externo_id', 'g66-remesa-88')->get()->getRowArray()['estado']);
-
-        $exitosa = $this->withBodyFormat('json')
-            ->withHeaders(['x-api-key' => 'clave-global'])
-            ->post('webhooks/global66/' . $medio['clave'], [
-                'event'   => 'RMT - Transaction',
-                'payload' => [
-                    'transactionId'       => 88,
-                    'status'              => 'successful',
-                    'destinyAmount'       => 4990,
-                    'destinyCurrencyCode' => 'CLP',
-                    'customerId'          => '2000000584',
-                    'purpose'             => 'Viático',
-                    'createdAt'           => date('c'),
-                ],
-            ]);
-        $exitosa->assertOK();
-        $remesa = db_connect()->table('movimientos_medio')->where('externo_id', 'g66-remesa-88')->get()->getRowArray();
+        $this->assertSame(0, model(FondoModel::class)->countAllResults());
+        $remesa = db_connect()->table('movimientos_medio')->where('externo_id', 'g66-mov-88')->get()->getRowArray();
         $this->assertSame('por_rendir', $remesa['estado']);
-        $this->assertSame(1, db_connect()->table('movimientos_medio')->where('externo_id', 'g66-remesa-88')->countAllResults());
-        $this->assertSame(0, model(FondoModel::class)->where('origen', 'tarjeta')->countAllResults());
+
+        (new TrazadorMedios())->incorporar((int) $empresa['id'], (int) $propia['id'], [[
+            'id'           => 90,
+            'amount'       => 1000,
+            'status'       => 'PAID',
+            'type'         => 'PURCHASE',
+            'typeMovement' => 'WITHDRAWAL',
+            'comment'      => 'Gasto personal',
+            'currencyCode' => 'CLP',
+            'date'         => date('c'),
+        ]]);
+        $this->assertSame('trazado', db_connect()->table('movimientos_medio')->where('externo_id', 'g66-mov-90')->get()->getRowArray()['estado']);
 
         $anio = (int) date('Y');
         $mes = (int) date('n');
@@ -173,26 +175,10 @@ final class MediosTarjetaTest extends CIUnitTestCase
         $informe->assertOK();
         $informe->assertSee('Por rendir');
         $informe->assertSee('Sin fondo abierto');
-        $informe->assertSee('Llegó sin solicitud');
+        $informe->assertSee('Trazado');
         $informe->assertSee('Viático');
         $informe->assertSee('Acme S.A.');
-
-        $otra = $this->withBodyFormat('json')
-            ->withHeaders(['x-api-key' => 'clave-global'])
-            ->post('webhooks/global66/' . $medio['clave'], [
-                'event'   => 'RMT - Transaction',
-                'payload' => [
-                    'transactionId'       => 90,
-                    'status'              => 'successful',
-                    'destinyAmount'       => 1000,
-                    'destinyCurrencyCode' => 'CLP',
-                    'customerId'          => '999',
-                    'purpose'             => 'Gasto personal',
-                    'createdAt'           => date('c'),
-                ],
-            ]);
-        $otra->assertOK();
-        $this->assertSame('trazado', db_connect()->table('movimientos_medio')->where('externo_id', 'g66-remesa-90')->get()->getRowArray()['estado']);
+        $informe->assertDontSee('Llegó sin solicitud');
 
         $seguridad = service('security');
         $sinToken = $this->withBodyFormat('')->withSession(['usuario_id' => $ana['id']])->post('parametros/tarjetas/' . $tarjeta['id'] . '/sincronizar', [
