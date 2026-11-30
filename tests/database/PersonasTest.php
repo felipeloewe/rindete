@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Libraries\PersonaServicio;
+use App\Libraries\Planes;
 use App\Libraries\RendicionServicio;
 use App\Models\CategoriaModel;
 use App\Models\CuentaModel;
@@ -84,6 +85,63 @@ final class PersonasTest extends CIUnitTestCase
         $propia = $servicio->guardar($ana, $ana, ['activo' => '0', 'monto_maximo' => '']);
         $this->assertTrue($propia['ok'], implode(' ', $propia['errores']));
         $this->assertSame(1, (int) model(UsuarioModel::class)->find($ana['id'])['activo']);
+    }
+
+    public function testElTesoreroQuedaFueraDelCupo(): void
+    {
+        [$ana, $empresa] = $this->empresa();
+        $servicio = new PersonaServicio();
+        foreach (['luis@acme.test', 'marta@acme.test', 'nora@acme.test', 'quinta@acme.test'] as $correo) {
+            $alta = $servicio->crear($empresa, [
+                'nombre'   => 'Persona ' . $correo,
+                'email'    => $correo,
+                'password' => 'clave-segura',
+            ]);
+            $this->assertTrue($alta['ok'], implode(' ', $alta['errores']));
+        }
+        $this->assertSame(4, Planes::rendidores((int) $empresa['id']));
+        $tesorero = $servicio->crear($empresa, [
+            'nombre'   => 'Tomás Peña',
+            'email'    => 'tomas@acme.test',
+            'password' => 'clave-segura',
+            'rol'      => 'tesorero',
+        ]);
+        $this->assertTrue($tesorero['ok'], implode(' ', $tesorero['errores']));
+        $tomas = model(UsuarioModel::class)->find($tesorero['id']);
+        $this->assertSame('tesorero', $tomas['rol']);
+        $this->assertSame(0, (int) $tomas['rinde']);
+        $this->assertSame(4, Planes::rendidores((int) $empresa['id']));
+
+        $pagina = $this->withSession(['usuario_id' => $ana['id']])->get('personas');
+        $pagina->assertOK();
+        $cuerpo = html_entity_decode($pagina->getBody());
+        $this->assertStringContainsString('El tesorero no ocupa cupo', $cuerpo);
+        $this->assertStringContainsString('>Tesorero</option>', $cuerpo);
+
+        $luis = model(UsuarioModel::class)->porEmail('luis@acme.test');
+        $pasa = $servicio->guardar($ana, $luis, [
+            'rol'          => 'tesorero',
+            'activo'       => '1',
+            'monto_maximo' => '',
+        ]);
+        $this->assertTrue($pasa['ok'], implode(' ', $pasa['errores']));
+        $this->assertSame(0, (int) model(UsuarioModel::class)->find($luis['id'])['rinde']);
+        $this->assertSame(3, Planes::rendidores((int) $empresa['id']));
+
+        $vuelve = $servicio->guardar($ana, $tomas, [
+            'rol'          => 'rendidor',
+            'activo'       => '1',
+            'monto_maximo' => '',
+        ]);
+        $this->assertTrue($vuelve['ok'], implode(' ', $vuelve['errores']));
+        $this->assertSame(4, Planes::rendidores((int) $empresa['id']));
+        $lleno = $servicio->guardar($ana, model(UsuarioModel::class)->find($luis['id']), [
+            'rol'          => 'rendidor',
+            'activo'       => '1',
+            'monto_maximo' => '',
+        ]);
+        $this->assertFalse($lleno['ok']);
+        $this->assertSame('El plan Free admite 4 usuarios.', $lleno['errores'][0]);
     }
 
     public function testLaCuentaGlobalApareceAlHabilitarLaIntegracion(): void

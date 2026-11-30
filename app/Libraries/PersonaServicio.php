@@ -36,8 +36,9 @@ class PersonaServicio
         $banco = $this->cuentaBanco((string) ($input['cuenta_banco'] ?? ''), $errores);
         $destino = $this->bancoDestino((string) ($input['banco_destino'] ?? ''), $errores);
         $telefono = $this->telefono($empresa, $input, $errores);
+        $rol = (string) ($input['rol'] ?? '') === Roles::TESORERO ? Roles::TESORERO : Roles::USUARIO;
         $cupo  = (int) ($empresa['cupo_usuarios'] ?? Planes::USUARIOS);
-        if (! Planes::puedeSumarUsuario(Planes::rendidores((int) $empresa['id']), $cupo)) {
+        if ($rol === Roles::USUARIO && ! Planes::puedeSumarUsuario(Planes::rendidores((int) $empresa['id']), $cupo)) {
             $errores[] = Planes::avisoCupo($empresa);
         }
         if ($errores !== []) {
@@ -53,10 +54,10 @@ class PersonaServicio
             'banco_destino'               => $destino,
             'telefono'                    => $telefono,
             'password'                    => password_hash($password, PASSWORD_DEFAULT),
-            'rol'                         => 'rendidor',
+            'rol'                         => $rol,
             'activo'                      => 1,
             'puede_rendir_sin_solicitud' => ! empty($input['puede_rendir_sin_solicitud']) ? 1 : 0,
-            'rinde'                      => 1,
+            'rinde'                      => $rol === Roles::TESORERO ? 0 : 1,
             'monto_maximo_rendicion'     => $monto,
             'creado'                      => date('Y-m-d H:i:s'),
         ] + PoliticaDatos::marca(), true);
@@ -112,6 +113,25 @@ class PersonaServicio
         }
         if ($telefono !== null) {
             $datos['telefono'] = $telefono;
+        }
+        if (array_key_exists('rol', $input) && (string) $persona['rol'] !== Roles::ADMINISTRADOR) {
+            $pedido = (string) $input['rol'] === Roles::TESORERO ? Roles::TESORERO : Roles::USUARIO;
+            if ($pedido !== (string) $persona['rol']) {
+                if ($pedido === Roles::USUARIO && (int) ($persona['rinde'] ?? 0) !== 1) {
+                    $cupo = (int) ($empresa['cupo_usuarios'] ?? Planes::USUARIOS);
+                    if (! Planes::puedeSumarUsuario(Planes::rendidores((int) $empresa['id']), $cupo)) {
+                        $errores[] = Planes::avisoCupo($empresa);
+                    } else {
+                        $datos['rol']   = $pedido;
+                        $datos['rinde'] = 1;
+                    }
+                } else {
+                    $datos['rol'] = $pedido;
+                    if ($pedido === Roles::TESORERO) {
+                        $datos['rinde'] = 0;
+                    }
+                }
+            }
         }
         if ($errores !== []) {
             return ['ok' => false, 'errores' => $errores];

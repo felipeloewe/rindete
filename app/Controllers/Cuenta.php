@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\BancosChile;
 use App\Libraries\IdFiscal;
+use App\Libraries\Roles;
 use App\Libraries\Paises;
 use App\Libraries\PerfilEstado;
 use App\Libraries\Sesion;
@@ -39,13 +40,7 @@ class Cuenta extends BaseController
      */
     private static function perfil(array $usuario): string
     {
-        $admin = ($usuario['rol'] ?? '') === 'administrador';
-        $rinde = (int) ($usuario['rinde'] ?? 0) === 1;
-        if ($admin && $rinde) {
-            return 'Administrador y usuario';
-        }
-
-        return $admin ? 'Administrador' : 'Usuario';
+        return Roles::etiqueta((string) ($usuario['rol'] ?? ''), (int) ($usuario['rinde'] ?? 0) === 1);
     }
 
     public function update()

@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\Montos;
 use App\Libraries\Planes;
+use App\Libraries\Roles;
 use App\Libraries\Paises;
 use App\Libraries\RendicionDirecta;
 use App\Libraries\RendicionServicio;
@@ -26,7 +27,7 @@ class Rendiciones extends BaseController
         }
 
         $consulta = model(RendicionModel::class)->where('empresa_id', $empresa['id']);
-        if ($usuario['rol'] === 'rendidor') {
+        if (! Roles::esAdministrador($usuario)) {
             $consulta->groupStart()
                 ->where('usuario_id', $usuario['id'])
                 ->orWhere('turno_usuario_id', $usuario['id'])
@@ -348,7 +349,7 @@ class Rendiciones extends BaseController
         }
         $propia = (int) $rendicion['usuario_id'] === (int) $usuario['id'];
         $turno  = (int) ($rendicion['turno_usuario_id'] ?? 0) === (int) $usuario['id'];
-        if ($usuario['rol'] === 'rendidor' && ! $propia && ! $turno) {
+        if (! Roles::esAdministrador($usuario) && ! $propia && ! $turno) {
             return [$usuario, $empresa, null];
         }
 

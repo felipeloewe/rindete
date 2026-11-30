@@ -110,7 +110,9 @@ a { color: var(--teal); }
     border-radius: 16px;
     box-shadow: 0 16px 40px rgba(10, 86, 92, 0.14);
 }
+.menu-tesoreria .menu-admin-panel { width: min(32rem, calc(100vw - 2rem)); }
 .menu-admin-panel .mosaico { margin: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.menu-tesoreria .menu-admin-panel .mosaico { grid-template-columns: 1fr 1fr; }
 .menu-admin-panel .losa { min-height: 0; padding: 0.9rem 1rem; }
 
 .rol {

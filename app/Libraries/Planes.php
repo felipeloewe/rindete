@@ -7,8 +7,8 @@ namespace App\Libraries;
 use App\Models\UsuarioModel;
 
 /**
- * El plan admite personas que rinden. El administrador no cuenta
- * ni rinde hasta que el superadmin lo marca como usuario rendidor.
+ * El plan admite personas que rinden. El administrador y el tesorero
+ * no cuentan ni rinden hasta que el superadmin los marca.
  */
 final class Planes
 {

@@ -16,7 +16,7 @@
 <header class="pagina">
     <div>
         <h1>Empresas</h1>
-        <p>El administrador no rinde ni ocupa un cupo hasta que lo marques. Si lo marcas, cuenta entre las personas que rinden. En Plan Free caben 4.</p>
+        <p>El administrador y el tesorero no rinden ni ocupan un cupo hasta que los marques. Si los marcas, cuentan entre las personas que rinden. En Plan Free caben 4.</p>
     </div>
 </header>
 <section class="bloque">
@@ -112,11 +112,11 @@
                         <td><?= esc($persona['empresa']) ?></td>
                         <td><?= esc($persona['papel']) ?></td>
                         <td>
-                            <?php if ($persona['administrador']) : ?>
+                            <?php if ($persona['administrador'] || ($persona['tesorero'] ?? false)) : ?>
                                 <form method="post" action="<?= base_url('master/usuarios/' . $persona['id'] . '/rendidor') ?>">
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="rinde" value="<?= $persona['rinde'] ? '0' : '1' ?>">
-                                    <button class="boton claro" type="submit"><?= $persona['rinde'] ? 'Dejar solo administrador' : 'Marcar como usuario rendidor' ?></button>
+                                    <button class="boton claro" type="submit"><?= $persona['rinde'] ? 'Dejar solo ' . (($persona['tesorero'] ?? false) ? 'tesorero' : 'administrador') : 'Marcar como usuario rendidor' ?></button>
                                 </form>
                             <?php endif ?>
                         </td>

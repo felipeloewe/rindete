@@ -154,7 +154,7 @@ class SolicitudServicio
      */
     public function entregar(array $solicitud, array $actor): array
     {
-        if (($actor['rol'] ?? '') !== 'administrador') {
+        if (! Roles::cierraNomina($actor)) {
             return ['ok' => false, 'errores' => ['Tesorería entrega el fondo.']];
         }
         if ((string) $solicitud['estado'] !== 'aceptada') {

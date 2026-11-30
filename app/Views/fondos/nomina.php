@@ -32,7 +32,7 @@
         <p>Junta las solicitudes aceptadas en un solo pago al banco. Al crearla, cada persona queda con su fondo por rendir.</p>
     </div>
     <div class="lado">
-        <span class="rol rol-admin">Administración</span>
+        <span class="rol rol-admin"><?= esc($marca ?? 'Administración') ?></span>
         <a class="boton claro" href="<?= base_url('fondos/pagos?anio=' . $anio . '&mes=' . $mes) ?>">Pagos</a>
         <a class="boton" href="<?= base_url('fondos') ?>">Volver</a>
     </div>
@@ -103,7 +103,7 @@
             </table>
         </div>
         <?php if ($faltas !== []) : ?>
-            <p class="aviso mal">Antes de crearla, completa los datos de pago en <a href="<?= base_url('personas') ?>">Usuarios</a>. <?= esc(implode(' · ', $faltas)) ?>.</p>
+            <p class="aviso mal"><?php if (($marca ?? '') === 'Tesorería') : ?>Antes de crearla, el administrador tiene que completar los datos de pago.<?php else : ?>Antes de crearla, completa los datos de pago en <a href="<?= base_url('personas') ?>">Usuarios</a>.<?php endif ?> <?= esc(implode(' · ', $faltas)) ?>.</p>
         <?php endif ?>
         <form method="post" action="<?= base_url('fondos/nomina') ?>">
             <?= csrf_field() ?>

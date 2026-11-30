@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\BancosChile;
 use App\Libraries\Planes;
+use App\Libraries\Roles;
 use App\Libraries\NominaFondos;
 use App\Libraries\Paises;
 use App\Libraries\Sesion;
@@ -25,15 +26,15 @@ class Fondos extends BaseController
         }
         $solicitudes = $this->visibles($usuario, (int) $empresa['id']);
         $fondos = model(FondoModel::class)->where('empresa_id', $empresa['id']);
-        if ($usuario['rol'] === 'rendidor') {
+        $tesoreria = Roles::cierraNomina($usuario);
+        if (! $tesoreria) {
             $fondos->where('usuario_id', $usuario['id']);
         }
-        $esAdmin = $usuario['rol'] === 'administrador';
         $enTurno = array_values(array_filter(
             $solicitudes,
             static fn (array $item): bool => (string) $item['estado'] === 'en_aceptacion' && (int) $item['turno_usuario_id'] === (int) $usuario['id'],
         ));
-        $porEntregar = $esAdmin
+        $porEntregar = $tesoreria
             ? array_values(array_filter($solicitudes, static fn (array $item): bool => (string) $item['estado'] === 'aceptada'))
             : [];
 
@@ -43,7 +44,8 @@ class Fondos extends BaseController
             'porEntregar' => $porEntregar,
             'fondos'      => $fondos->orderBy('id', 'DESC')->findAll(),
             'nombres'     => $this->nombres((int) $empresa['id']),
-            'esAdmin'     => $esAdmin,
+            'tesoreria'   => $tesoreria,
+            'marca'       => Roles::esTesorero($usuario) ? 'Tesorería' : 'Administración',
             'puedeRendir' => Planes::esRendidor($usuario),
         ]);
     }
@@ -72,6 +74,7 @@ class Fondos extends BaseController
             'bancos'       => BancosChile::CODIGOS,
             'chile'        => (string) $empresa['pais'] === 'CL',
             'cuentaCargo'  => (string) ($empresa['cuenta_cargo'] ?? ''),
+            'marca'        => Roles::esTesorero($usuario) ? 'Tesorería' : 'Administración',
         ]);
     }
 
@@ -94,13 +97,14 @@ class Fondos extends BaseController
                 (new NominaFondos())->tablero((int) $empresa['id'], $anio, $mes),
                 (new \App\Libraries\DocumentoUnico())->delMes((int) $empresa['id'], $anio, $mes),
             ),
+            'marca'    => Roles::esTesorero($usuario) ? 'Tesorería' : 'Administración',
         ]);
     }
 
     public function archivoNomina(int $id)
     {
         [$usuario, $empresa] = $this->cuenta();
-        if ($usuario === null || $empresa === null || ($usuario['rol'] ?? '') !== 'administrador') {
+        if ($usuario === null || $empresa === null || ! Roles::cierraNomina($usuario)) {
             return $this->soloAdmin();
         }
         $resultado = (new NominaFondos())->archivo((int) $empresa['id'], $id);
@@ -194,7 +198,7 @@ class Fondos extends BaseController
             'pasos'     => $pasos,
             'nombres'   => $this->nombres((int) $empresa['id']),
             'turno'     => (int) ($solicitud['turno_usuario_id'] ?? 0) === (int) $usuario['id'],
-            'esAdmin'   => $usuario['rol'] === 'administrador',
+            'tesoreria' => Roles::cierraNomina($usuario),
         ]);
     }
 
@@ -250,7 +254,7 @@ class Fondos extends BaseController
     private function visibles(array $usuario, int $empresaId): array
     {
         $items = model(SolicitudModel::class)->where('empresa_id', $empresaId)->where('estado !=', 'interna')->orderBy('id', 'DESC')->findAll();
-        if ($usuario['rol'] === 'administrador') {
+        if (Roles::cierraNomina($usuario)) {
             return $items;
         }
 
@@ -298,7 +302,7 @@ class Fondos extends BaseController
         if ($mes < 1 || $mes > 12) {
             $mes = (int) date('n');
         }
-        if ($usuario === null || $empresa === null || ($usuario['rol'] ?? '') !== 'administrador') {
+        if ($usuario === null || $empresa === null || ! Roles::cierraNomina($usuario)) {
             return [null, null, $anio, $mes];
         }
 
@@ -324,7 +328,7 @@ class Fondos extends BaseController
             return redirect()->to('/login');
         }
 
-        return redirect()->to('/fondos')->with('error', 'La nómina la cierra el administrador.');
+        return redirect()->to('/fondos')->with('error', 'La nómina la cierra tesorería.');
     }
 
     private function cuenta(): array

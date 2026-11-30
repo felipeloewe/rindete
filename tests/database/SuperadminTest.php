@@ -274,6 +274,46 @@ final class SuperadminTest extends CIUnitTestCase
         $politica->assertRedirectTo(site_url('politicas/aceptar'));
     }
 
+    public function testElTesoreroTampocoOcupaCupoHastaQueSeMarca(): void
+    {
+        $alta = (new Incorporacion())->abrir([
+            'pais'      => 'CL',
+            'empresa'   => 'Acme SpA',
+            'id_fiscal' => '12.345.678-5',
+            'nombre'    => 'Ana Pérez',
+            'email'     => 'ana@acme.test',
+            'plan'      => 'free',
+        ]);
+        $this->assertTrue($alta['ok'], implode(' ', $alta['errores']));
+        $ana = model(UsuarioModel::class)->porEmail('ana@acme.test');
+        $empresa = model(EmpresaModel::class)->find((int) $ana['empresa_id']);
+        $creado = (new PersonaServicio())->crear($empresa, [
+            'nombre'   => 'Tomás Peña',
+            'email'    => 'tomas@acme.test',
+            'password' => 'clave-segura',
+            'rol'      => 'tesorero',
+        ]);
+        $this->assertTrue($creado['ok'], implode(' ', $creado['errores']));
+        $solo = (new TableroMaestro())->armar();
+        $papeles = [];
+        foreach ($solo['personas'] as $persona) {
+            $papeles[$persona['email']] = $persona['papel'];
+        }
+        $this->assertSame('Solo tesorero', $papeles['tomas@acme.test']);
+        $this->assertSame('0 / 4', $solo['empresas'][0]['cupo']);
+
+        $marca = (new Incorporacion())->marcarRendidor((int) $creado['id'], true);
+        $this->assertTrue($marca['ok'], implode(' ', $marca['errores']));
+        $luego = (new TableroMaestro())->armar();
+        $papeles = [];
+        foreach ($luego['personas'] as $persona) {
+            $papeles[$persona['email']] = $persona['papel'];
+        }
+        $this->assertSame('Tesorero y usuario', $papeles['tomas@acme.test']);
+        $this->assertSame('1 / 4', $luego['empresas'][0]['cupo']);
+        $this->assertSame(1, Planes::rendidores((int) $empresa['id']));
+    }
+
     /**
      * @param array<string, string> $extra
      *

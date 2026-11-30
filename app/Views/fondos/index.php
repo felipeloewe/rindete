@@ -6,11 +6,11 @@
 <header class="pagina">
     <div>
         <h1>Fondos</h1>
-        <p><?= $esAdmin ? 'Las solicitudes de toda la empresa: quién acepta, qué falta entregar y cuánto queda por rendir.' : 'Pide el dinero por rendir y sigue su aceptación.' ?></p>
+        <p><?= $tesoreria ? 'Las solicitudes de toda la empresa: quién acepta, qué falta entregar y cuánto queda por rendir.' : 'Pide el dinero por rendir y sigue su aceptación.' ?></p>
     </div>
     <div class="lado">
-        <?php if ($esAdmin) : ?>
-            <span class="rol rol-admin">Administración</span>
+        <?php if ($tesoreria) : ?>
+            <span class="rol rol-admin"><?= esc($marca) ?></span>
             <a class="boton claro" href="<?= base_url('fondos/pagos') ?>">Pagos</a>
             <a class="boton claro" href="<?= base_url('fondos/nomina') ?>">Nómina</a>
         <?php endif ?>
@@ -52,7 +52,7 @@
     <section class="caja caja-admin">
         <div class="caja-cabeza">
             <h2>Por entregar</h2>
-            <span>Aceptadas, esperan el dinero. Solo el administrador las entrega.</span>
+            <span>Aceptadas, esperan el dinero. Tesorería las entrega.</span>
         </div>
         <table class="tabla">
             <thead><tr><th>Solicitud</th><th>Monto</th><th>Estado</th></tr></thead>
@@ -85,7 +85,7 @@
                     <tr>
                         <td>
                             <a href="<?= base_url('fondos/' . $fondo['solicitud_id']) ?>"><?= esc($fondo['motivo']) ?></a>
-                            <?php if ($esAdmin) : ?>
+                            <?php if ($tesoreria) : ?>
                                 <small><?= esc($nombres[(int) $fondo['usuario_id']] ?? '') ?></small>
                             <?php endif ?>
                         </td>
@@ -99,8 +99,8 @@
 <?php endif ?>
 <section class="caja">
     <div class="caja-cabeza">
-        <h2><?= $esAdmin ? 'Solicitudes' : 'Mis solicitudes' ?></h2>
-        <span><?= $esAdmin ? 'De toda la empresa, de la más nueva a la más antigua.' : 'Las que pediste y las que esperan tu aceptación.' ?></span>
+        <h2><?= $tesoreria ? 'Solicitudes' : 'Mis solicitudes' ?></h2>
+        <span><?= $tesoreria ? 'De toda la empresa, de la más nueva a la más antigua.' : 'Las que pediste y las que esperan tu aceptación.' ?></span>
     </div>
     <?php if ($solicitudes === []) : ?>
         <p>Todavía no hay solicitudes de fondo.</p>

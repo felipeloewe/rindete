@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Libraries\PersonaServicio;
+use App\Libraries\Planes;
 use App\Libraries\SolicitudServicio;
 use App\Models\AceptadorModel;
+use App\Models\GastoModel;
 use App\Models\CategoriaModel;
 use App\Models\EmpresaModel;
 use App\Models\FondoModel;
@@ -133,6 +136,65 @@ final class FondosTest extends CIUnitTestCase
         $this->assertStringNotContainsString('class="menu-admin"', $cuerpo);
         $this->assertStringNotContainsString('Parámetros', $cuerpo);
         $this->assertStringContainsString('<h2>Mi trabajo</h2>', $cuerpo);
+    }
+
+    public function testElTesoreroCierraLaNominaSinOcuparCupoNiAdministrar(): void
+    {
+        [$ana, $empresa] = $this->empresa();
+        $luis = $this->rendidor((int) $empresa['id']);
+        $alta = (new PersonaServicio())->crear($empresa, [
+            'nombre'   => 'Nora Díaz',
+            'email'    => 'nora@acme.test',
+            'password' => 'clave-segura',
+            'rol'      => 'tesorero',
+        ]);
+        $this->assertTrue($alta['ok'], implode(' ', $alta['errores']));
+        $nora = model(UsuarioModel::class)->find($alta['id']);
+        $this->assertSame('tesorero', $nora['rol']);
+        $this->assertSame(0, (int) $nora['rinde']);
+        $this->assertSame(2, Planes::rendidores((int) $empresa['id']));
+
+        model(EmpresaModel::class)->update($empresa['id'], ['detener_tipo' => 0]);
+        $empresa = model(EmpresaModel::class)->find($empresa['id']);
+        $categoria = model(CategoriaModel::class)->where('nombre', 'Alimentación')->first();
+        $pedido = (new SolicitudServicio())->pedir($luis, $empresa, 'Caja de viaje', '9000', (int) $categoria['id']);
+        $this->assertTrue($pedido['ok'], implode(' ', $pedido['errores']));
+        $aceptada = (new SolicitudServicio())->aceptar($pedido['solicitud'], $ana);
+        $this->assertSame('aceptada', $aceptada['solicitud']['estado']);
+        $this->assertFalse((new SolicitudServicio())->entregar($aceptada['solicitud'], $luis)['ok']);
+        $entregada = (new SolicitudServicio())->entregar($aceptada['solicitud'], $nora);
+        $this->assertTrue($entregada['ok'], implode(' ', $entregada['errores']));
+        $this->assertSame('entregada', $entregada['solicitud']['estado']);
+
+        $panel = $this->withSession(['usuario_id' => $nora['id']])->get('panel');
+        $panel->assertOK();
+        $cuerpo = html_entity_decode($panel->getBody());
+        $this->assertStringContainsString('>Tesorería</summary>', $cuerpo);
+        $this->assertStringContainsString('<h2>Tesorería</h2>', $cuerpo);
+        $this->assertStringContainsString('<h2>Mi trabajo</h2>', $cuerpo);
+        $this->assertStringNotContainsString('>Administración</summary>', $cuerpo);
+        $this->assertStringNotContainsString('Parámetros', $cuerpo);
+
+        $this->withSession(['usuario_id' => $nora['id']])->get('fondos/nomina')->assertOK();
+        $this->withSession(['usuario_id' => $nora['id']])->get('fondos/pagos')->assertOK();
+        $this->withSession(['usuario_id' => $nora['id']])->get('personas')->assertRedirectTo(site_url('panel'));
+        $this->withSession(['usuario_id' => $nora['id']])->get('parametros')->assertRedirectTo(site_url('panel'));
+
+        model(GastoModel::class)->insert([
+            'empresa_id'   => (int) $empresa['id'],
+            'usuario_id'   => (int) $luis['id'],
+            'categoria_id' => (int) $categoria['id'],
+            'concepto'     => 'Taxi ajeno',
+            'proveedor'    => 'Uber',
+            'fecha'        => '2026-11-01',
+            'monto'        => 1000,
+            'moneda'       => 'CLP',
+            'estado'       => 'borrador',
+            'creado'       => date('Y-m-d H:i:s'),
+        ]);
+        $gastos = $this->withSession(['usuario_id' => $nora['id']])->get('gastos');
+        $gastos->assertOK();
+        $this->assertStringNotContainsString('Taxi ajeno', $gastos->getBody());
     }
 
     public function testElAdministradorSinMarcaNoPideFondosNiGastos(): void

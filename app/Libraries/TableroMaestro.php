@@ -16,7 +16,7 @@ class TableroMaestro
      *     planes: list<array{nombre: string, cantidad: int}>,
      *     mensual: list<array{moneda: string, monto: float}>,
      *     anual: list<array{moneda: string, monto: float}>,
-     *     personas: list<array{id: int, nombre: string, email: string, empresa: string, papel: string, activo: bool, administrador: bool, rinde: bool}>
+     *     personas: list<array{id: int, nombre: string, email: string, empresa: string, papel: string, activo: bool, administrador: bool, tesorero: bool, rinde: bool}>
      * }
      */
     public function armar(): array
@@ -26,7 +26,8 @@ class TableroMaestro
         $personas = [];
         foreach (model(UsuarioModel::class)->orderBy('id', 'ASC')->findAll() as $persona) {
             $empresaId = (int) ($persona['empresa_id'] ?? 0);
-            $esAdmin   = (string) ($persona['rol'] ?? '') === 'administrador';
+            $rol       = (string) ($persona['rol'] ?? '');
+            $esAdmin   = $rol === Roles::ADMINISTRADOR;
             $rinde     = Planes::esRendidor($persona);
             if ($rinde) {
                 $cupos[$empresaId] = ($cupos[$empresaId] ?? 0) + 1;
@@ -35,9 +36,10 @@ class TableroMaestro
                 'id'            => (int) ($persona['id'] ?? 0),
                 'nombre'        => (string) ($persona['nombre'] ?? ''),
                 'email'         => (string) ($persona['email'] ?? ''),
-                'papel'         => $this->papel($esAdmin, $rinde),
+                'papel'         => $this->papel($rol, $rinde),
                 'activo'        => (int) ($persona['activo'] ?? 0) === 1,
                 'administrador' => $esAdmin,
+                'tesorero'      => $rol === Roles::TESORERO,
                 'rinde'         => $rinde,
             ];
             $personas[$empresaId][] = $ficha;
@@ -114,13 +116,16 @@ class TableroMaestro
         ];
     }
 
-    private function papel(bool $administrador, bool $rinde): string
+    private function papel(string $rol, bool $rinde): string
     {
-        if (! $administrador) {
-            return 'Usuario';
+        if ($rol === Roles::ADMINISTRADOR) {
+            return $rinde ? 'Administrador y usuario' : 'Solo administrador';
+        }
+        if ($rol === Roles::TESORERO) {
+            return $rinde ? 'Tesorero y usuario' : 'Solo tesorero';
         }
 
-        return $rinde ? 'Administrador y usuario' : 'Solo administrador';
+        return 'Usuario';
     }
 
     /**

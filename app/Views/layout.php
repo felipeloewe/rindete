@@ -54,9 +54,11 @@
     }
     $esMaestro = (bool) session('maestro_id') && ($ruta === 'master' || str_starts_with($ruta, 'master/'));
     $esAdmin = false;
+    $esTesorero = false;
     if (session('usuario_id')) {
         $personaNav = (new \App\Libraries\Sesion())->usuario();
-        $esAdmin = is_array($personaNav) && ($personaNav['rol'] ?? '') === 'administrador';
+        $esAdmin = is_array($personaNav) && \App\Libraries\Roles::esAdministrador($personaNav);
+        $esTesorero = is_array($personaNav) && \App\Libraries\Roles::esTesorero($personaNav);
     }
     $marca = static function (string $prefijo) use ($ruta): string {
         $activa = $prefijo === 'panel'
@@ -106,6 +108,20 @@
                             </div>
                             <div class="mosaico">
                                 <?= $this->include('admin_accesos') ?>
+                            </div>
+                        </div>
+                    </details>
+                <?php elseif ($esTesorero) : ?>
+                    <?php $enTesoreria = $ruta === 'fondos/nomina' || $ruta === 'fondos/pagos' || str_starts_with($ruta, 'fondos/nomina/'); ?>
+                    <details class="menu-admin menu-tesoreria">
+                        <summary class="boton claro<?= $enTesoreria ? ' activa' : '' ?>">Tesorería</summary>
+                        <div class="menu-admin-panel">
+                            <div class="caja-cabeza">
+                                <h2>Tesorería</h2>
+                                <span>Nómina y pagos de fondos.</span>
+                            </div>
+                            <div class="mosaico">
+                                <?= $this->include('tesoreria_accesos') ?>
                             </div>
                         </div>
                     </details>

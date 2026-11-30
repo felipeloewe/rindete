@@ -70,11 +70,11 @@
         </div>
     </section>
 <?php endif ?>
-<?php if ($esAdmin && $solicitud['estado'] === 'aceptada') : ?>
+<?php if ($tesoreria && $solicitud['estado'] === 'aceptada') : ?>
     <section class="caja caja-admin">
         <div class="caja-cabeza">
             <h2>Entrega</h2>
-            <span>Solo el administrador entrega el fondo.</span>
+            <span>Tesorería entrega el fondo.</span>
         </div>
         <p>Lo normal es pagar con la <a href="<?= base_url('fondos/nomina') ?>">nómina</a>, que junta a todas las personas en un solo archivo del banco. Si ya entregaste este dinero por otro medio, márcalo aquí.</p>
         <div class="acciones">

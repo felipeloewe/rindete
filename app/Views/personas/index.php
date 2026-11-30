@@ -6,13 +6,15 @@
 <header class="pagina">
     <div>
         <h1>Usuarios</h1>
-        <p>Caben <?= esc((string) $cupo) ?> personas que rinden. El administrador no ocupa cupo, salvo que también rinda.<?php if ($global) : ?> La cuenta Global66 de cada persona es opcional.<?php else : ?> Para anotar la cuenta Global66 de una persona, habilítala antes en Integraciones.<?php endif ?></p>
+        <p>Caben <?= esc((string) $cupo) ?> personas que rinden. El administrador y el tesorero no ocupan cupo, salvo que también rindan.<?php if ($global) : ?> La cuenta Global66 de cada persona es opcional.<?php else : ?> Para anotar la cuenta Global66 de una persona, habilítala antes en Integraciones.<?php endif ?></p>
     </div>
 </header>
 <p class="bloque"><?= esc((string) $usadas) ?> de <?= esc((string) $cupo) ?> usuarios.</p>
-<?php if ($puedeSumar) : ?>
     <section class="bloque">
         <h2>Dar de alta</h2>
+        <?php if (! $puedeSumar) : ?>
+            <p>El plan ya tiene sus <?= esc((string) $cupo) ?> usuarios. El tesorero no ocupa cupo.</p>
+        <?php endif ?>
         <form method="post" action="<?= base_url('personas') ?>">
             <?= csrf_field() ?>
             <div class="grid-2">
@@ -54,6 +56,14 @@
             <?php if ($chile) : ?>
                 <?= view('personas/banco', ['seleccionado' => (string) old('banco_destino'), 'grupos' => $grupos]) ?>
             <?php endif ?>
+            <label>Perfil
+                <select name="rol">
+                    <?php if ($puedeSumar) : ?>
+                        <option value="rendidor" <?= old('rol', 'rendidor') === 'rendidor' ? 'selected' : '' ?>>Usuario</option>
+                    <?php endif ?>
+                    <option value="tesorero" <?= old('rol') === 'tesorero' || ! $puedeSumar ? 'selected' : '' ?>>Tesorero</option>
+                </select>
+            </label>
             <label class="cheque">
                 <input type="checkbox" name="puede_rendir_sin_solicitud" value="1" <?= old('puede_rendir_sin_solicitud') ? 'checked' : '' ?>>
                 Puede rendir sin solicitud
@@ -61,14 +71,11 @@
             <button class="boton" type="submit">Agregar persona</button>
         </form>
     </section>
-<?php else : ?>
-    <p class="bloque">El plan Free ya tiene sus <?= esc((string) $cupo) ?> usuarios.</p>
-<?php endif ?>
 <?php foreach ($personas as $persona) : ?>
     <section class="bloque">
         <div class="cabeza">
             <h2><?= esc($persona['nombre']) ?></h2>
-            <span><?= $persona['rol'] === 'administrador' ? 'Administrador' : 'Rinde' ?></span>
+            <span><?= esc(\App\Libraries\Roles::etiqueta((string) $persona['rol'], (int) ($persona['rinde'] ?? 0) === 1)) ?></span>
         </div>
         <p><?= esc($persona['email']) ?><?= ($persona['telefono'] ?? '') !== '' ? ' · envía desde ' . esc($persona['telefono']) : '' ?><?= ($persona['id_fiscal'] ?? '') !== '' && $persona['id_fiscal'] !== null ? ' · ' . esc($persona['id_fiscal']) : '' ?></p>
         <?php $cuenta = $cuentas[(int) $persona['id']] ?? null; ?>
@@ -77,6 +84,14 @@
         <?php endif ?>
         <form method="post" action="<?= base_url('personas/' . $persona['id']) ?>">
             <?= csrf_field() ?>
+            <?php if ($persona['rol'] !== 'administrador') : ?>
+                <label>Perfil
+                    <select name="rol">
+                        <option value="rendidor" <?= $persona['rol'] === 'rendidor' ? 'selected' : '' ?>>Usuario</option>
+                        <option value="tesorero" <?= $persona['rol'] === 'tesorero' ? 'selected' : '' ?>>Tesorero</option>
+                    </select>
+                </label>
+            <?php endif ?>
             <label class="cheque">
                 <input type="checkbox" name="puede_rendir_sin_solicitud" value="1" <?= (int) ($persona['puede_rendir_sin_solicitud'] ?? 0) === 1 ? 'checked' : '' ?>>
                 Puede rendir sin solicitud

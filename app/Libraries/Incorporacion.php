@@ -154,15 +154,17 @@ class Incorporacion
         if (! is_array($persona)) {
             return ['ok' => false, 'errores' => ['Esa persona no está.']];
         }
-        if ((string) ($persona['rol'] ?? '') !== 'administrador') {
-            return ['ok' => false, 'errores' => ['Solo se marca al administrador. Quien rinde ya cuenta en el plan.']];
+        $rol = (string) ($persona['rol'] ?? '');
+        if (! Roles::fueraDelCupo($rol)) {
+            return ['ok' => false, 'errores' => ['Solo se marca al administrador o al tesorero. Quien rinde ya cuenta en el plan.']];
         }
+        $nombre = $rol === Roles::TESORERO ? 'tesorero' : 'administrador';
         $quiere = $rinde ? 1 : 0;
         if ((int) ($persona['rinde'] ?? 0) === $quiere) {
             return [
                 'ok'      => true,
                 'errores' => [],
-                'aviso'   => $quiere === 1 ? 'Ya está marcado como usuario rendidor.' : 'Sigue como solo administrador.',
+                'aviso'   => $quiere === 1 ? 'Ya está marcado como usuario rendidor.' : 'Sigue como solo ' . $nombre . '.',
             ];
         }
         if ($quiere === 1) {
@@ -181,8 +183,8 @@ class Incorporacion
             'ok'      => true,
             'errores' => [],
             'aviso'   => $quiere === 1
-                ? 'El administrador queda como usuario rendidor y ocupa un cupo.'
-                : 'El administrador queda solo como administrador y libera el cupo.',
+                ? 'El ' . $nombre . ' queda como usuario rendidor y ocupa un cupo.'
+                : 'El ' . $nombre . ' queda solo como ' . $nombre . ' y libera el cupo.',
         ];
     }
 

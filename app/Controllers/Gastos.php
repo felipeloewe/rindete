@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\Comprobante;
 use App\Libraries\Planes;
+use App\Libraries\Roles;
 use App\Libraries\GastoServicio;
 use App\Libraries\Recepcion;
 use App\Libraries\Paises;
@@ -30,7 +31,7 @@ class Gastos extends BaseController
         $estado     = (string) $this->request->getGet('estado');
         $categoria  = (string) $this->request->getGet('categoria');
         $consulta   = model(GastoModel::class)->where('empresa_id', $empresa['id']);
-        if ($usuario['rol'] === 'rendidor') {
+        if (! Roles::esAdministrador($usuario)) {
             $consulta->where('usuario_id', $usuario['id']);
         }
         if ($estado !== '') {
@@ -200,7 +201,7 @@ class Gastos extends BaseController
             'categoria'   => $categoria,
             'persona'     => $persona,
             'preasiento'  => \App\Libraries\PreAsiento::deGasto((int) $gasto['id']),
-            'puedeEditar' => ! (new GastoServicio())->bloqueado($gasto) && ($usuario['rol'] !== 'rendidor' || (int) $gasto['usuario_id'] === (int) $usuario['id']),
+            'puedeEditar' => ! (new GastoServicio())->bloqueado($gasto) && (Roles::esAdministrador($usuario) || (int) $gasto['usuario_id'] === (int) $usuario['id']),
         ]);
     }
 
@@ -293,7 +294,7 @@ class Gastos extends BaseController
         if (! is_array($gasto) || (int) $gasto['empresa_id'] !== (int) $empresa['id']) {
             return [$usuario, $empresa, null];
         }
-        if ($usuario['rol'] === 'rendidor' && (int) $gasto['usuario_id'] !== (int) $usuario['id']) {
+        if (! Roles::esAdministrador($usuario) && (int) $gasto['usuario_id'] !== (int) $usuario['id']) {
             return [$usuario, $empresa, null];
         }
 

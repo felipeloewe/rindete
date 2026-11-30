@@ -12,7 +12,10 @@
         <a class="boton" href="<?= base_url('gastos/nuevo') ?>">Registrar un gasto</a>
     <?php endif ?>
 </header>
-<?php $esAdmin = ($usuario['rol'] ?? '') === 'administrador'; ?>
+<?php
+    $esAdmin = \App\Libraries\Roles::esAdministrador($usuario ?? []);
+    $esTesorero = \App\Libraries\Roles::esTesorero($usuario ?? []);
+?>
 <section class="caja">
     <div class="caja-cabeza">
         <h2>Acciones pendientes</h2>
@@ -26,7 +29,7 @@
         <?php if ($porAceptar > 0 || $aceptador) : ?>
             <a href="<?= base_url('fondos') ?>"><strong><?= esc((string) $porAceptar) ?></strong><span>Fondos por aceptar</span></a>
         <?php endif ?>
-        <?php if ($esAdmin) : ?>
+        <?php if ($esAdmin || $esTesorero) : ?>
             <a href="<?= base_url('fondos/nomina') ?>"><strong><?= esc((string) $porEntregar) ?></strong><span>Fondos por entregar</span></a>
         <?php endif ?>
     </div>
@@ -58,6 +61,17 @@
     </a>
 </div>
 </section>
+<?php if ($esTesorero) : ?>
+<section class="caja caja-admin">
+    <div class="caja-cabeza">
+        <h2>Tesorería</h2>
+        <span>Nómina y pagos de fondos.</span>
+    </div>
+    <div class="mosaico">
+        <?= $this->include('tesoreria_accesos') ?>
+    </div>
+</section>
+<?php endif ?>
 <?php if ($esAdmin) : ?>
 <section class="caja caja-admin">
     <div class="caja-cabeza">

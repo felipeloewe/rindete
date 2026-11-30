@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\Paises;
 use App\Libraries\Planes;
+use App\Libraries\Roles;
 use App\Libraries\Recepcion;
 use App\Libraries\Sesion;
 use App\Libraries\TableroInicio;
@@ -46,7 +47,7 @@ class Home extends BaseController
                 ->where('empresa_id', (int) $usuario['empresa_id'])
                 ->where('usuario_id', (int) $usuario['id'])
                 ->countAllResults() > 0;
-            if (($usuario['rol'] ?? '') === 'administrador') {
+            if (Roles::cierraNomina($usuario)) {
                 $porEntregar = model(SolicitudModel::class)
                     ->where('empresa_id', (int) $usuario['empresa_id'])
                     ->where('estado', 'aceptada')
