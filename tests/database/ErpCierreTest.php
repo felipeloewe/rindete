@@ -118,18 +118,15 @@ final class ErpCierreTest extends CIUnitTestCase
         $this->solicitud($ana, $categoria, 'En curso', 3000, 'en_aceptacion', '2026-11-09 09:00:00');
 
         $servicio = new NominaFondos();
-        $sinCuenta = $servicio->cerrar((int) $empresa['id'], 2026, 11, '12345678');
+        $sinCuenta = $servicio->cerrar((int) $empresa['id'], 2026, 11);
         $this->assertFalse($sinCuenta['ok']);
         $this->assertStringContainsString('cuenta del banco', implode(' ', $sinCuenta['errores']));
         model(UsuarioModel::class)->update($ana['id'], ['cuenta_banco' => '12345678']);
-        $sinBanco = $servicio->cerrar((int) $empresa['id'], 2026, 11, '12345678');
+        $sinBanco = $servicio->cerrar((int) $empresa['id'], 2026, 11);
         $this->assertFalse($sinBanco['ok']);
         $this->assertStringContainsString('banco de destino', implode(' ', $sinBanco['errores']));
         model(UsuarioModel::class)->update($ana['id'], ['banco_destino' => '016']);
-        $sinCargo = $servicio->cerrar((int) $empresa['id'], 2026, 11, '1234567890123');
-        $this->assertFalse($sinCargo['ok']);
-        $this->assertStringContainsString('cuenta de cargo', implode(' ', $sinCargo['errores']));
-        $cierre = $servicio->cerrar((int) $empresa['id'], 2026, 11, '12.345.678');
+        $cierre = $servicio->cerrar((int) $empresa['id'], 2026, 11);
         $this->assertTrue($cierre['ok'], implode(' ', $cierre['errores']));
         $fondo = model(\App\Models\FondoModel::class)->where('solicitud_id', $aceptada)->first();
         $this->assertSame('abierto', $fondo['estado']);
@@ -143,19 +140,18 @@ final class ErpCierreTest extends CIUnitTestCase
         $this->assertSame('12345678-5', $nomina['lineas'][0]['rut']);
         $this->assertSame('12345678', $nomina['lineas'][0]['cuenta_banco']);
         $this->assertSame('016', $nomina['lineas'][0]['banco_destino']);
-        $this->assertSame('12345678', $nomina['cuenta_cargo']);
+        $this->assertSame('', $nomina['cuenta_cargo']);
         $this->assertSame('en_banco', $nomina['estado']);
         $archivo = $servicio->archivo((int) $empresa['id'], (int) $cierre['id']);
         $this->assertTrue($archivo['ok'], implode(' ', $archivo['errores']));
         $this->assertSame('nomina-fondos-2026-11.txt', $archivo['nombre']);
         $this->assertSame(
-            "000012345678;000000000012345678;016;12345678;5;Ana Pérez;8000;;;OTR;Pasajes;ana@acme.test;Ana Pérez\r\n",
+            "000000000012345678;016;12345678;5;Ana Pérez;8000;;;OTR;Pasajes;ana@acme.test;Ana Pérez\r\n",
             $archivo['contenido'],
         );
         $ejemplo = NominaBci::texto([
             'anio' => 2026,
             'mes' => 11,
-            'cuenta_cargo' => '12345678',
             'lineas' => [[
                 'usuario_id' => 7,
                 'nombre' => 'Nombre Prueba',
@@ -167,13 +163,12 @@ final class ErpCierreTest extends CIUnitTestCase
             ]],
         ], [7 => 'prueba@bci.cl']);
         $this->assertSame(
-            "000012345678;000000000012345678;016;123455678;3;Nombre Prueba;3;;;OTR;Prueba Pago;prueba@bci.cl;Nombre Prueba\r\n",
+            "000000000012345678;016;123455678;3;Nombre Prueba;3;;;OTR;Prueba Pago;prueba@bci.cl;Nombre Prueba\r\n",
             $ejemplo['contenido'],
         );
         $conCentavos = NominaBci::texto([
             'anio' => 2026,
             'mes' => 11,
-            'cuenta_cargo' => '12345678',
             'lineas' => [[
                 'nombre' => 'Nombre Prueba',
                 'rut' => '12345678-5',
@@ -224,7 +219,7 @@ final class ErpCierreTest extends CIUnitTestCase
         $pagina->assertSee('El banco la registró');
         $pagina->assertSee('odoo:novedad:11');
         $pagina->assertSee('Descargar archivo');
-        $pagina->assertDontSee('Crear en el banco');
+        $pagina->assertDontSee('Crear nómina');
         $pagina->assertDontSee('Remuneraciones');
         $descarga = $this->withSession(['usuario_id' => $ana['id']])
             ->get('fondos/nomina/' . $cierre['id'] . '/archivo');
@@ -403,7 +398,7 @@ final class ErpCierreTest extends CIUnitTestCase
         $servicio = new NominaFondos();
         $this->assertCount(2, $servicio->pendientes((int) $empresa['id'], 2026, 11));
         $this->assertCount(1, $servicio->repetidas((int) $empresa['id'], 2026, 11));
-        $cierre = $servicio->cerrar((int) $empresa['id'], 2026, 11, '12345678');
+        $cierre = $servicio->cerrar((int) $empresa['id'], 2026, 11);
         $this->assertTrue($cierre['ok'], implode(' ', $cierre['errores']));
         $this->assertStringContainsString('está repetida', implode(' ', $cierre['avisos']));
         $nomina = $servicio->una((int) $empresa['id'], (int) $cierre['id']);

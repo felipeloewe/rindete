@@ -73,7 +73,6 @@ class Fondos extends BaseController
             'bancosPersona'=> $this->bancosPersona((int) $empresa['id']),
             'bancos'       => BancosChile::CODIGOS,
             'chile'        => (string) $empresa['pais'] === 'CL',
-            'cuentaCargo'  => (string) ($empresa['cuenta_cargo'] ?? ''),
             'marca'        => Roles::esTesorero($usuario) ? 'Tesorería' : 'Administración',
         ]);
     }
@@ -125,19 +124,14 @@ class Fondos extends BaseController
         if ($usuario === null || $empresa === null) {
             return $this->soloAdmin();
         }
-        $resultado = (new NominaFondos())->cerrar(
-            (int) $empresa['id'],
-            $anio,
-            $mes,
-            (string) $this->request->getPost('cuenta_cargo'),
-        );
+        $resultado = (new NominaFondos())->cerrar((int) $empresa['id'], $anio, $mes);
         $vuelta = '/fondos/nomina?anio=' . $anio . '&mes=' . $mes;
         if (! $resultado['ok']) {
             return redirect()->to($vuelta)->with('errores', $resultado['errores']);
         }
 
         return redirect()->to($vuelta)
-            ->with('ok', 'Nómina creada en el banco. Cada persona queda con su fondo por rendir. El archivo ya se puede descargar.')
+            ->with('ok', 'Nómina creada. Cada persona queda con su fondo por rendir. El archivo ya se puede descargar.')
             ->with('avisos', $resultado['avisos'] ?? []);
     }
 

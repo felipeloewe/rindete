@@ -51,10 +51,9 @@ class DevolucionFondos
         }
         $cuenta = (new SaldoRendicion())->de($rendicion);
         $archivo = NominaBci::texto([
-            'anio'         => (int) date('Y'),
-            'mes'          => (int) date('n'),
-            'cuenta_cargo' => (string) ($empresa['cuenta_cargo'] ?? ''),
-            'lineas'       => [[
+            'anio'   => (int) date('Y'),
+            'mes'    => (int) date('n'),
+            'lineas' => [[
                 'nombre'        => (string) ($persona['nombre'] ?? ''),
                 'cuenta_banco'  => (string) ($persona['cuenta_banco'] ?? ''),
                 'banco_destino' => (string) ($persona['banco_destino'] ?? ''),

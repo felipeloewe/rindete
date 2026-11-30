@@ -13,7 +13,7 @@ class NominaFondos
     /**
      * @return array{ok: bool, errores: list<string>, id?: int}
      */
-    public function cerrar(int $empresaId, int $anio, int $mes, string $cuentaCargo = ''): array
+    public function cerrar(int $empresaId, int $anio, int $mes): array
     {
         if ($mes < 1 || $mes > 12) {
             return ['ok' => false, 'errores' => ['Elige un mes.']];
@@ -28,11 +28,7 @@ class NominaFondos
         }
         $empresa = model(EmpresaModel::class)->find($empresaId);
         $chile = is_array($empresa) && (string) $empresa['pais'] === 'CL';
-        $cargo = $this->cuentaCargo($cuentaCargo);
         $errores = [];
-        if ($chile && $cargo === null) {
-            $errores[] = 'La cuenta de cargo lleva hasta 12 números. Es la cuenta de la empresa desde la que sale el dinero.';
-        }
         foreach ($pendientes as $solicitud) {
             $persona = $personas[(int) $solicitud['usuario_id']] ?? null;
             $nombre = is_array($persona) ? (string) $persona['nombre'] : 'Una persona';
@@ -49,9 +45,6 @@ class NominaFondos
         if ($errores !== []) {
             return ['ok' => false, 'errores' => $errores];
         }
-        if ($chile) {
-            model(EmpresaModel::class)->update($empresaId, ['cuenta_cargo' => $cargo]);
-        }
         $avisos = [];
         foreach ($this->repetidas($empresaId, $anio, $mes) as $repetida) {
             $persona = $personas[(int) $repetida['usuario_id']] ?? null;
@@ -67,7 +60,7 @@ class NominaFondos
             'mes'        => $mes,
             'estado'       => 'en_banco',
             'erp_ref'      => '',
-            'cuenta_cargo' => $chile ? $cargo : '',
+            'cuenta_cargo' => '',
             'creada'       => $ahora,
             'consumida'  => null,
         ]);
@@ -161,16 +154,6 @@ class NominaFondos
         }
 
         return NominaBci::texto($nomina, $correos);
-    }
-
-    private function cuentaCargo(string $raw): ?string
-    {
-        $plano = (string) preg_replace('/\D+/', '', $raw);
-        if ($plano === '' || strlen($plano) > 12) {
-            return null;
-        }
-
-        return $plano;
     }
 
     /**

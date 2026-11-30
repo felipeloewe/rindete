@@ -108,7 +108,7 @@ final class CuentaGlobalTest extends CIUnitTestCase
             'creada'       => $ahora,
             'resuelta'     => $ahora,
         ]);
-        $nomina = (new NominaFondos())->cerrar((int) $empresa['id'], (int) date('Y'), (int) date('n'), '99887766');
+        $nomina = (new NominaFondos())->cerrar((int) $empresa['id'], (int) date('Y'), (int) date('n'));
         $this->assertTrue($nomina['ok'], implode(' ', $nomina['errores']));
         $fondo = model(FondoModel::class)->where('usuario_id', $ana['id'])->where('origen', '')->first();
         $this->assertSame(0, (int) $fondo['en_cuenta']);

@@ -29,7 +29,7 @@
 <header class="pagina">
     <div>
         <h1>Nómina de fondos por rendir</h1>
-        <p>Junta las solicitudes aceptadas en un solo pago al banco. Al crearla, cada persona queda con su fondo por rendir.</p>
+        <p>Junta a los beneficiarios en un archivo. El banco y la cuenta desde la que sale el dinero se eligen al subirlo. Al crearla, cada persona queda con su fondo por rendir.</p>
     </div>
     <div class="lado">
         <span class="rol rol-admin"><?= esc($marca ?? 'Administración') ?></span>
@@ -109,12 +109,7 @@
             <?= csrf_field() ?>
             <input type="hidden" name="anio" value="<?= esc((string) $anio) ?>">
             <input type="hidden" name="mes" value="<?= esc((string) $mes) ?>">
-            <?php if ($chile) : ?>
-                <label>Cuenta de cargo
-                    <input name="cuenta_cargo" inputmode="numeric" maxlength="12" required value="<?= esc(old('cuenta_cargo', $cuentaCargo)) ?>" placeholder="Cuenta de la empresa, hasta 12 números">
-                </label>
-            <?php endif ?>
-            <button class="boton" type="submit" <?= $faltas !== [] ? 'disabled' : '' ?>>Crear en el banco</button>
+            <button class="boton" type="submit" <?= $faltas !== [] ? 'disabled' : '' ?>>Crear nómina</button>
         </form>
     <?php endif ?>
 </section>
@@ -146,7 +141,7 @@
             <span><?= esc(\App\Libraries\Estados::nomina((string) $nomina['estado'])) ?><?= ($nomina['erp_ref'] ?? '') !== '' ? ' · ' . esc((string) $nomina['erp_ref']) : '' ?></span>
         </div>
         <?php if ($chile) : ?>
-            <p>Cuenta de cargo <?= ($nomina['cuenta_cargo'] ?? '') !== '' ? esc((string) $nomina['cuenta_cargo']) : 'sin anotar' ?>. <a class="boton claro" href="<?= base_url('fondos/nomina/' . $nomina['id'] . '/archivo') ?>">Descargar archivo</a></p>
+            <p><a class="boton claro" href="<?= base_url('fondos/nomina/' . $nomina['id'] . '/archivo') ?>">Descargar archivo</a></p>
         <?php endif ?>
         <div class="tabla-ancha">
             <table class="tabla">

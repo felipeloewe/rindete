@@ -7,8 +7,9 @@ namespace App\Libraries;
 class NominaBci
 {
     /**
-     * Archivo de texto de Pago de Nómina en Línea. Los campos van separados por
-     * punto y coma, en el orden del instructivo, y el tipo de pago es OTR.
+     * Archivo de beneficiarios. El banco y la cuenta desde la que sale el dinero
+     * se eligen al subirlo. Los campos van separados por punto y coma y el tipo
+     * de pago es OTR.
      *
      * @param array<string, mixed> $nomina
      * @param array<int, string>   $correos
@@ -18,11 +19,7 @@ class NominaBci
     public static function texto(array $nomina, array $correos = []): array
     {
         $nombre = sprintf('nomina-fondos-%04d-%02d.txt', (int) ($nomina['anio'] ?? 0), (int) ($nomina['mes'] ?? 0));
-        $cargo = self::cuenta((string) ($nomina['cuenta_cargo'] ?? ''), 12, true);
         $errores = [];
-        if ($cargo === null) {
-            $errores[] = 'La cuenta de cargo lleva hasta 12 números. Es la cuenta de la empresa desde la que sale el dinero.';
-        }
         $lineas = is_array($nomina['lineas'] ?? null) ? $nomina['lineas'] : [];
         if ($lineas === []) {
             $errores[] = 'La nómina no tiene personas.';
@@ -71,7 +68,6 @@ class NominaBci
                 $correo = '';
             }
             $filas[] = implode(';', [
-                $cargo,
                 $destino,
                 $banco,
                 $cuerpo,
