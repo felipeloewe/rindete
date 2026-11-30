@@ -68,7 +68,6 @@
 ?>
 <body class="etapa-<?= esc($etapa !== '' ? $etapa : 'trabajo') ?> sec-<?= esc($seccion) ?>">
     <div class="franja"></div>
-    <div class="cabecera">
     <header class="top">
         <a class="marca" href="<?= base_url($esMaestro ? 'master' : (session('usuario_id') ? 'panel' : '/')) ?>">
             <svg class="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
@@ -91,7 +90,26 @@
             <?php if ($esMaestro) : ?>
                 <a class="enlace" href="<?= base_url('master/salir') ?>">Salir</a>
             <?php elseif (session('usuario_id')) : ?>
-                <span class="rol <?= $esAdmin ? 'rol-admin' : 'rol-usuario' ?>"><?= $esAdmin ? 'Administrador' : 'Usuario' ?></span>
+                <?php if ($esAdmin) : ?>
+                    <?php
+                        $enAdmin = $ruta === 'gastos/legalizados';
+                        foreach (['documentos', 'caja', 'socios', 'cargos', 'categorias', 'parametros', 'personas', 'modulos', 'empresa'] as $prefijoAdmin) {
+                            $enAdmin = $enAdmin || $ruta === $prefijoAdmin || str_starts_with($ruta, $prefijoAdmin . '/');
+                        }
+                    ?>
+                    <details class="menu-admin">
+                        <summary class="boton claro<?= $enAdmin ? ' activa' : '' ?>">Administración</summary>
+                        <div class="menu-admin-panel">
+                            <div class="caja-cabeza">
+                                <h2>Administración</h2>
+                                <span>Solo la ve el administrador.</span>
+                            </div>
+                            <div class="mosaico">
+                                <?= $this->include('admin_accesos') ?>
+                            </div>
+                        </div>
+                    </details>
+                <?php endif ?>
                 <a class="boton perfil<?= $ruta === 'cuenta' || str_starts_with($ruta, 'cuenta/') ? ' activa' : '' ?>" href="<?= base_url('cuenta') ?>">Mi perfil</a>
             <?php else : ?>
                 <a class="enlace" href="<?= base_url('login') ?>">Entrar</a>
@@ -99,20 +117,6 @@
             <?php endif ?>
         </div>
     </header>
-    <?php if (! $esMaestro && $esAdmin) : ?>
-        <?php $esIntegracion = $ruta === 'parametros/medios' || str_starts_with($ruta, 'parametros/medios/'); ?>
-        <div class="barra-admin" role="navigation" aria-label="Administración">
-            <span class="barra-etiqueta">Administración</span>
-            <a<?= $ruta === 'gastos/legalizados' ? ' class="activa"' : '' ?> href="<?= base_url('gastos/legalizados') ?>">Legalizados</a>
-            <a<?= $marca('categorias') ?> href="<?= base_url('categorias') ?>">Categorías</a>
-            <a<?= ! $esIntegracion && ($ruta === 'parametros' || str_starts_with($ruta, 'parametros/')) ? ' class="activa"' : '' ?> href="<?= base_url('parametros') ?>">Parámetros</a>
-            <a<?= $esIntegracion ? ' class="activa"' : '' ?> href="<?= base_url('parametros/medios') ?>">Integraciones</a>
-            <a<?= $marca('modulos') ?> href="<?= base_url('modulos') ?>">Módulos</a>
-            <a<?= $marca('personas') ?> href="<?= base_url('personas') ?>">Usuarios</a>
-            <a<?= $marca('empresa') ?> href="<?= base_url('empresa') ?>">Empresa</a>
-        </div>
-    <?php endif ?>
-    </div>
     <main>
         <?php if (session('ok')) : ?>
             <p class="aviso ok"><?= esc(session('ok')) ?></p>
@@ -137,5 +141,14 @@
         </form>
     </dialog>
     <script src="<?= base_url('js/validacion.js') ?>"></script>
+    <script>
+        document.addEventListener('click', function (evento) {
+            document.querySelectorAll('.menu-admin[open]').forEach(function (menu) {
+                if (!menu.contains(evento.target)) {
+                    menu.removeAttribute('open');
+                }
+            });
+        });
+    </script>
 </body>
 </html>

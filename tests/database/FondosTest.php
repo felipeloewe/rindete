@@ -111,19 +111,18 @@ final class FondosTest extends CIUnitTestCase
         $admin = $this->withSession(['usuario_id' => $ana['id']])->get('panel');
         $admin->assertOK();
         $cuerpo = html_entity_decode($admin->getBody());
-        $this->assertStringContainsString('barra-admin', $cuerpo);
+        $this->assertStringContainsString('class="menu-admin"', $cuerpo);
+        $this->assertStringContainsString('>Administración</summary>', $cuerpo);
         $this->assertStringContainsString('Parámetros', $cuerpo);
-        $this->assertStringContainsString('Administrador', $cuerpo);
         $this->assertStringContainsString('<h2>Operación</h2>', $cuerpo);
         $this->assertStringContainsString('<h2>Administración</h2>', $cuerpo);
 
         $usuario = $this->withSession(['usuario_id' => $luis['id']])->get('panel');
         $usuario->assertOK();
         $cuerpo = html_entity_decode($usuario->getBody());
-        $this->assertStringNotContainsString('barra-admin', $cuerpo);
+        $this->assertStringNotContainsString('class="menu-admin"', $cuerpo);
         $this->assertStringNotContainsString('Parámetros', $cuerpo);
         $this->assertStringContainsString('<h2>Mi trabajo</h2>', $cuerpo);
-        $this->assertStringContainsString('Usuario', $cuerpo);
     }
 
     public function testElAdministradorSinMarcaNoPideFondosNiGastos(): void
