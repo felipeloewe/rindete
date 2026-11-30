@@ -243,7 +243,13 @@ class Informes extends BaseController
         if ($usuario === null || $empresa === null) {
             return redirect()->to('/login');
         }
-        $resultado = (new TrazadorMedios())->rendir($usuario, (int) $empresa['id'], $id, (int) $this->request->getPost('categoria_id'));
+        $resultado = (new TrazadorMedios())->rendir(
+            $usuario,
+            (int) $empresa['id'],
+            $id,
+            (int) $this->request->getPost('categoria_id'),
+            (int) $this->request->getPost('fondo_id'),
+        );
         if (! $resultado['ok']) {
             return redirect()->to($destino)->with('error', $resultado['errores'][0]);
         }
@@ -251,7 +257,7 @@ class Informes extends BaseController
             return redirect()->to($destino)->with('avisos', [$resultado['aviso']]);
         }
 
-        return redirect()->to($destino)->with('ok', 'El movimiento quedó en la rendición de la tarjeta.');
+        return redirect()->to($destino)->with('ok', 'El cargo quedó en el fondo de esa persona.');
     }
 
     public function preasientos()

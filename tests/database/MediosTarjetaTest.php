@@ -163,17 +163,17 @@ final class MediosTarjetaTest extends CIUnitTestCase
             ]);
         $exitosa->assertOK();
         $remesa = db_connect()->table('movimientos_medio')->where('externo_id', 'g66-remesa-88')->get()->getRowArray();
-        $this->assertSame('en_rendicion', $remesa['estado']);
+        $this->assertSame('por_rendir', $remesa['estado']);
         $this->assertSame(1, db_connect()->table('movimientos_medio')->where('externo_id', 'g66-remesa-88')->countAllResults());
-        $fondo = model(FondoModel::class)->where('origen', 'tarjeta')->first();
-        $this->assertSame((int) $ana['id'], (int) $fondo['usuario_id']);
+        $this->assertSame(0, model(FondoModel::class)->where('origen', 'tarjeta')->countAllResults());
 
         $anio = (int) date('Y');
         $mes = (int) date('n');
         $informe = $this->withSession(['usuario_id' => $ana['id']])->get('informes/medios?anio=' . $anio . '&mes=' . $mes);
         $informe->assertOK();
-        $informe->assertSee('En rendición');
-        $informe->assertSee('Llegó sin nómina');
+        $informe->assertSee('Por rendir');
+        $informe->assertSee('Sin fondo abierto');
+        $informe->assertSee('Llegó sin solicitud');
         $informe->assertSee('Viático');
         $informe->assertSee('Acme S.A.');
 
@@ -336,7 +336,7 @@ final class MediosTarjetaTest extends CIUnitTestCase
             ],
         ]);
         $this->assertSame(2, $nuevos);
-        $this->assertSame('en_rendicion', db_connect()->table('movimientos_medio')->where('externo_id', 'g66-mov-7')->get()->getRowArray()['estado']);
+        $this->assertSame('por_rendir', db_connect()->table('movimientos_medio')->where('externo_id', 'g66-mov-7')->get()->getRowArray()['estado']);
         $this->assertSame('trazado', db_connect()->table('movimientos_medio')->where('externo_id', 'g66-mov-8')->get()->getRowArray()['estado']);
         $otra = (new TrazadorMedios())->incorporar((int) $empresa['id'], (int) $tarjeta['id'], [
             ['id' => 7, 'amount' => 1500, 'status' => 'PAID', 'type' => 'BANK_TRANSFER', 'typeMovement' => 'WITHDRAWAL', 'currencyCode' => 'CLP'],
