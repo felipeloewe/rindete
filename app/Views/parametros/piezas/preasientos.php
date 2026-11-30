@@ -40,7 +40,7 @@
                 <?php endforeach ?>
             </select>
         </label>
-        <p>Al entregar el fondo, el dinero sale del banco o de la caja y nace el fondo por rendir. Al rendir, ese fondo pasa a la cuenta de cada gasto. Viático, asignación y bien pasan además a la liquidación de sueldo, con la cuenta de remuneración de la persona si existe y si no la de la empresa.</p>
+        <p>Al entregar el fondo, el dinero sale del banco o de la caja y nace el fondo por rendir. Al rendir, ese fondo pasa a la cuenta de cada gasto. Los conceptos de remuneración pasan además a la liquidación de sueldo, con la cuenta de remuneración de la persona si existe y si no la de la empresa.</p>
         <button class="boton" type="submit">Guardar</button>
     </form>
 <?php endif ?>

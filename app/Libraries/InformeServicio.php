@@ -331,13 +331,15 @@ class InformeServicio
     public function remuneraciones(int $empresaId, int $anio, int $mes, ?int $usuarioId): array
     {
         [$desde, $hasta] = self::limites($anio, $mes);
+        $conceptos = $this->conceptosLiquidacion();
+        $codigos = array_map(static fn (array $fila): string => (string) $fila['codigo'], $conceptos);
         $consulta = db_connect()->table('gastos')
             ->select('gastos.usuario_id, gastos.monto, categorias.concepto')
             ->join('categorias', 'categorias.id = gastos.categoria_id')
             ->where('gastos.empresa_id', $empresaId)
             ->where('gastos.rendicion_id >', 0)
             ->whereIn('gastos.estado', self::RENDIDOS)
-            ->whereIn('categorias.concepto', ['viatico', 'asignacion', 'bien'])
+            ->whereIn('categorias.concepto', $codigos)
             ->where('gastos.fecha >=', $desde)
             ->where('gastos.fecha <', $hasta);
         if ($usuarioId !== null) {
@@ -352,11 +354,11 @@ class InformeServicio
                 $grupos[$id] = [
                     'usuario_id' => $id,
                     'nombre'     => $nombres[$id] ?? '',
-                    'viatico'    => 0.0,
-                    'asignacion' => 0.0,
-                    'bien'       => 0.0,
                     'cuentas'    => [],
                 ];
+                foreach ($codigos as $codigo) {
+                    $grupos[$id][$codigo] = 0.0;
+                }
             }
             $concepto = (string) $gasto['concepto'];
             $grupos[$id][$concepto] += (float) $gasto['monto'];
@@ -364,8 +366,9 @@ class InformeServicio
         $filas = [];
         $total = 0.0;
         foreach ($grupos as $grupo) {
-            $grupo['total'] = $grupo['viatico'] + $grupo['asignacion'] + $grupo['bien'];
-            foreach (['viatico', 'asignacion', 'bien'] as $concepto) {
+            $grupo['total'] = 0.0;
+            foreach ($codigos as $concepto) {
+                $grupo['total'] += (float) $grupo[$concepto];
                 if ($grupo[$concepto] <= 0) {
                     continue;
                 }
@@ -378,7 +381,27 @@ class InformeServicio
             $filas[] = $grupo;
         }
 
-        return ['filas' => $filas, 'total' => $total];
+        return ['filas' => $filas, 'total' => $total, 'conceptos' => $conceptos];
+    }
+
+    /**
+     * @return list<array{codigo: string, nombre: string}>
+     */
+    private function conceptosLiquidacion(): array
+    {
+        $filas = [];
+        foreach ((new ConceptosRemuneracion())->lista(true) as $fila) {
+            $filas[] = ['codigo' => (string) $fila['codigo'], 'nombre' => (string) $fila['nombre']];
+        }
+        if ($filas === []) {
+            return [
+                ['codigo' => 'viatico', 'nombre' => 'Viático'],
+                ['codigo' => 'asignacion', 'nombre' => 'Asignación'],
+                ['codigo' => 'bien', 'nombre' => 'Bien'],
+            ];
+        }
+
+        return $filas;
     }
 
     /**

@@ -34,8 +34,9 @@
         <h2>Sin solicitud</h2>
         <dl class="ficha">
             <div><dt>Tope aplicado</dt><dd><?= esc($tope) ?></dd></div>
-            <div><dt>Viático</dt><dd><?= esc($viatico) ?></dd></div>
-            <div><dt>Asignación</dt><dd><?= esc($asignacion) ?></dd></div>
+            <?php $nombresConcepto = (new \App\Libraries\ConceptosRemuneracion())->mapa(); ?>
+            <div><dt><?= esc($nombresConcepto['viatico'] ?? 'Viático') ?></dt><dd><?= esc($viatico) ?></dd></div>
+            <div><dt><?= esc($nombresConcepto['asignacion'] ?? 'Asignación') ?></dt><dd><?= esc($asignacion) ?></dd></div>
         </dl>
     </section>
 <?php endif ?>

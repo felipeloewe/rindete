@@ -9,6 +9,7 @@ use App\Libraries\PoliticaDatos;
 use App\Libraries\TableroMaestro;
 use App\Models\CategoriaModel;
 use App\Models\ClaseCuentaModel;
+use App\Models\ConceptoRemuneracionModel;
 use App\Models\CuentaModel;
 use App\Models\EmpresaModel;
 use App\Models\GastoModel;
@@ -381,12 +382,89 @@ final class SuperadminTest extends CIUnitTestCase
             'concepto'   => '',
             'usuario_id' => '0',
         ]);
-        $sinConcepto->assertSessionHas('error', 'Elige viático, asignación o bien.');
+        $sinConcepto->assertSessionHas('error', 'Elige un concepto de remuneración.');
 
         $this->withSession(['maestro_id' => $maestro['id']]);
         $ocupada = $this->postForm('master/clases/' . $anticipo['id'] . '/quitar', []);
         $ocupada->assertSessionHas('errores');
         $this->assertNotNull(model(ClaseCuentaModel::class)->find($anticipo['id']));
+    }
+
+    public function testElSuperadminCreaLosConceptosDeRemuneracion(): void
+    {
+        $this->get('master/conceptos')->assertRedirectTo(site_url('master'));
+
+        $maestro = db_connect()->table('maestros')->where('usuario', 'Master')->get()->getRowArray();
+        db_connect()->table('maestros')->where('id', $maestro['id'])->update(['debe_cambiar' => 0]);
+        $this->withSession(['maestro_id' => $maestro['id']]);
+
+        $pagina = $this->get('master/conceptos');
+        $pagina->assertOK();
+        $cuerpo = html_entity_decode($pagina->getBody());
+        $this->assertStringContainsString('Viático', $cuerpo);
+        $this->assertStringContainsString('Asignación', $cuerpo);
+        $this->assertStringContainsString('Bien', $cuerpo);
+        $this->assertStringContainsString('>Conceptos</a>', $cuerpo);
+
+        $crea = $this->postForm('master/conceptos', ['nombre' => 'Colación']);
+        $crea->assertRedirectTo(site_url('master/conceptos'));
+        $crea->assertSessionHas('ok', 'Concepto creado. El administrador ya puede usarlo en las cuentas y en la clasificación.');
+        $colacion = model(ConceptoRemuneracionModel::class)->where('codigo', 'colacion')->first();
+        $this->assertNotNull($colacion);
+
+        $viatico = model(ConceptoRemuneracionModel::class)->where('codigo', 'viatico')->first();
+        $no = $this->postForm('master/conceptos/' . $viatico['id'] . '/quitar', []);
+        $no->assertSessionHas('errores');
+        $this->assertNotNull(model(ConceptoRemuneracionModel::class)->find($viatico['id']));
+
+        $alta = (new Incorporacion())->abrir([
+            'pais'      => 'CL',
+            'empresa'   => 'Acme SpA',
+            'id_fiscal' => '12.345.678-5',
+            'nombre'    => 'Ana Pérez',
+            'email'     => 'ana@acme.test',
+            'plan'      => 'free',
+        ]);
+        $this->assertTrue($alta['ok'], implode(' ', $alta['errores']));
+        $ana = model(UsuarioModel::class)->porEmail('ana@acme.test');
+        model(UsuarioModel::class)->update($ana['id'], ['clave_inicial' => 0] + PoliticaDatos::marca());
+        $this->withSession(['usuario_id' => $ana['id']]);
+        $categoria = model(CategoriaModel::class)->insert([
+            'empresa_id' => (int) $ana['empresa_id'],
+            'nombre'     => 'Almuerzo',
+            'concepto'   => '',
+        ]);
+
+        $cuentas = $this->get('parametros/cuentas');
+        $cuentas->assertOK();
+        $this->assertStringContainsString('Colación', html_entity_decode($cuentas->getBody()));
+        $clasificacion = $this->get('parametros/clasificacion');
+        $clasificacion->assertOK();
+        $this->assertStringContainsString('Colación', html_entity_decode($clasificacion->getBody()));
+
+        $guardada = $this->postForm('parametros/cuentas', [
+            'clase'      => 'remuneracion',
+            'codigo'     => '6109',
+            'nombre'     => 'Colación de Ana',
+            'concepto'   => 'colacion',
+            'usuario_id' => '0',
+        ]);
+        $guardada->assertSessionHas('ok', 'Cuenta guardada.');
+        $cuenta = model(CuentaModel::class)->where('codigo', '6109')->first();
+        $this->assertSame('colacion', $cuenta['concepto']);
+
+        $marcada = $this->postForm('parametros/clasificacion', [
+            'categoria_id' => (string) $categoria,
+            'cuenta_id'    => '0',
+            'concepto'     => 'colacion',
+        ]);
+        $marcada->assertSessionHas('ok');
+        $this->assertSame('colacion', model(CategoriaModel::class)->find($categoria)['concepto']);
+
+        $this->withSession(['maestro_id' => $maestro['id']]);
+        $ocupada = $this->postForm('master/conceptos/' . $colacion['id'] . '/quitar', []);
+        $ocupada->assertSessionHas('errores');
+        $this->assertNotNull(model(ConceptoRemuneracionModel::class)->find($colacion['id']));
     }
 
     /**

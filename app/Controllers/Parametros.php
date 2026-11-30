@@ -33,12 +33,6 @@ class Parametros extends BaseController
         'ambos'    => 'Preasientos y nómina de fondos',
     ];
 
-    private const CONCEPTOS = [
-        'viatico'    => 'Viático',
-        'asignacion' => 'Asignación',
-        'bien'       => 'Bien',
-    ];
-
     private const PIEZAS = [
         'cuentas' => [
             'titulo' => 'Cuentas',
@@ -46,7 +40,7 @@ class Parametros extends BaseController
         ],
         'clasificacion' => [
             'titulo' => 'Clasificación',
-            'bajada' => 'Al confirmar un gasto, Rindete propone el preasiento en la cuenta genérica de su categoría. Si la categoría es viático, asignación o bien, el cierre del mes lo pasa a la liquidación de sueldo.',
+            'bajada' => 'Al confirmar un gasto, Rindete propone el preasiento en la cuenta genérica de su categoría. Si la categoría tiene un concepto de remuneración, el cierre del mes lo pasa a la liquidación de sueldo.',
         ],
         'conexiones' => [
             'titulo' => 'Conexiones',
@@ -74,7 +68,7 @@ class Parametros extends BaseController
         ],
         'preasientos' => [
             'titulo' => 'Preasientos',
-            'bajada' => 'En Chile el preasiento del mes junta la salida del dinero, el paso al gasto y el traspaso de viático, asignación y bien a la liquidación de sueldo.',
+            'bajada' => 'En Chile el preasiento del mes junta la salida del dinero, el paso al gasto y el traspaso de los conceptos de remuneración a la liquidación de sueldo.',
         ],
         'lugares' => [
             'titulo' => 'Centros y sucursales',
@@ -184,7 +178,7 @@ class Parametros extends BaseController
             'empresa'     => $empresa,
             'destinos'    => self::DESTINOS,
             'sistemas'    => SistemasErp::CATALOGO,
-            'conceptos'   => self::CONCEPTOS,
+            'conceptos'   => (new \App\Libraries\ConceptosRemuneracion())->mapa(),
             'clases'      => (new \App\Libraries\ClasesCuenta())->lista(true),
             'moneda'      => Paises::pais((string) ($empresa['pais'] ?? ''))['moneda'] ?? 'USD',
             'nombres'     => $this->nombres($usuarios, $categorias, $cuentas),
@@ -225,8 +219,8 @@ class Parametros extends BaseController
         if ($catalogo->esGasto($clase)) {
             $concepto = '';
             $dueno    = 0;
-        } elseif (! isset(self::CONCEPTOS[$concepto])) {
-            return redirect()->to('/parametros/cuentas')->with('error', 'Elige viático, asignación o bien.');
+        } elseif (! in_array($concepto, (new \App\Libraries\ConceptosRemuneracion())->codigos(), true)) {
+            return redirect()->to('/parametros/cuentas')->with('error', 'Elige un concepto de remuneración.');
         }
         if ($dueno > 0 && $this->miembro($dueno, (int) $empresa['id']) === null) {
             return redirect()->to('/parametros/cuentas')->with('error', 'Esa persona no es de la empresa.');
@@ -322,8 +316,8 @@ class Parametros extends BaseController
         $cuentaId  = (int) $this->request->getPost('cuenta_id');
         $cuenta    = $cuentaId > 0 ? $this->fila(CuentaModel::class, $cuentaId, (int) $empresa['id']) : null;
         $concepto = (string) $this->request->getPost('concepto');
-        if (! in_array($concepto, ['', 'viatico', 'asignacion', 'bien'], true)) {
-            return redirect()->to('/parametros/clasificacion')->with('error', 'Elige viático, asignación o bien.');
+        if (! in_array($concepto, array_merge([''], (new \App\Libraries\ConceptosRemuneracion())->codigos()), true)) {
+            return redirect()->to('/parametros/clasificacion')->with('error', 'Elige un concepto de remuneración.');
         }
         if ($categoria === null || ($cuentaId > 0 && ($cuenta === null || ! (new \App\Libraries\ClasesCuenta())->esGasto((string) $cuenta['clase'])))) {
             return redirect()->to('/parametros/clasificacion')->with('error', 'Elige una categoría y una cuenta que clasifique el gasto.');

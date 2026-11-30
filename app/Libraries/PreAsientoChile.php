@@ -18,12 +18,6 @@ use App\Models\UsuarioModel;
 class PreAsientoChile
 {
     /** @var array<string, string> */
-    private const CONCEPTOS = [
-        'viatico'    => 'Viático',
-        'asignacion' => 'Asignación',
-        'bien'       => 'Bien',
-    ];
-
     /** @var list<string> */
     private const MESES = [
         1 => 'enero', 2 => 'febrero', 3 => 'marzo', 4 => 'abril',
@@ -518,6 +512,7 @@ class PreAsientoChile
             }
         }
         if ($liquidacion !== null) {
+            $conceptos = $this->conceptos();
             foreach ($remuneraciones as $grupo) {
                 $persona = $grupo['usuario_id'];
                 $glosa = $persona === null
@@ -531,7 +526,7 @@ class PreAsientoChile
                     $monto = round((float) $linea['monto'], 2);
                     $total += $monto;
                     $rut = $conAuxiliar && $persona !== null ? $this->rut($persona, $nombres, $avisos, $sinRut) : '';
-                    $this->linea($db, $id, $orden, (int) $linea['cuenta_id'], self::CONCEPTOS[$linea['concepto']] ?? 'Remuneración', $monto, 0, $rut);
+                    $this->linea($db, $id, $orden, (int) $linea['cuenta_id'], $conceptos[$linea['concepto']] ?? 'Remuneración', $monto, 0, $rut);
                     $orden++;
                 }
                 $total = round($total, 2);
@@ -550,6 +545,20 @@ class PreAsientoChile
     }
 
     /**
+     * @return array<string, string>
+     */
+    private function conceptos(): array
+    {
+        $mapa = (new ConceptosRemuneracion())->mapa();
+
+        return $mapa !== [] ? $mapa : [
+            'viatico'    => 'Viático',
+            'asignacion' => 'Asignación',
+            'bien'       => 'Bien',
+        ];
+    }
+
+    /**
      * @param array<string, mixed> $empresa
      * @param array<string, mixed>|null $liquidacion
      * @param array<int, string> $nombres
@@ -559,6 +568,7 @@ class PreAsientoChile
      */
     private function gruposLiquidacion(array $empresa, string $desde, string $hasta, string $agrupacion, ?array $liquidacion, array $nombres, array &$avisos): array
     {
+        $conceptos = $this->conceptos();
         $filas = db_connect()->table('gastos')
             ->select('gastos.usuario_id, gastos.monto, gastos.moneda, categorias.concepto')
             ->join('categorias', 'categorias.id = gastos.categoria_id')
@@ -567,14 +577,14 @@ class PreAsientoChile
             ->where('gastos.fecha <', $hasta)
             ->where('gastos.rendicion_id >', 0)
             ->whereIn('gastos.estado', InformeServicio::RENDIDOS)
-            ->whereIn('categorias.concepto', array_keys(self::CONCEPTOS))
+            ->whereIn('categorias.concepto', array_keys($conceptos))
             ->get()
             ->getResultArray();
         if ($filas === []) {
             return [];
         }
         if ($liquidacion === null) {
-            $avisos[] = 'Elige la cuenta de liquidación de sueldo. El traspaso de viáticos, asignaciones y bienes quedó fuera.';
+            $avisos[] = 'Elige la cuenta de liquidación de sueldo. El traspaso de los conceptos de remuneración quedó fuera.';
 
             return [];
         }
@@ -589,7 +599,7 @@ class PreAsientoChile
                 $claveAviso = $persona . '|' . $concepto;
                 if (! isset($faltan[$claveAviso])) {
                     $faltan[$claveAviso] = true;
-                    $avisos[] = 'Falta la cuenta de ' . mb_strtolower(self::CONCEPTOS[$concepto]) . ' de ' . ($nombres[$persona] ?? 'la persona') . '. Ese concepto quedó fuera del traspaso a liquidación.';
+                    $avisos[] = 'Falta la cuenta de ' . mb_strtolower((string) ($conceptos[$concepto] ?? $concepto)) . ' de ' . ($nombres[$persona] ?? 'la persona') . '. Ese concepto quedó fuera del traspaso a liquidación.';
                 }
                 continue;
             }

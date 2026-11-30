@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\ClasesCuenta;
+use App\Libraries\ConceptosRemuneracion;
 use App\Libraries\CorreoAcceso;
 use App\Libraries\Incorporacion;
 use App\Libraries\MaestroSesion;
@@ -147,6 +148,43 @@ class Maestro extends BaseController
         }
 
         return redirect()->to('/master/clases')->with('ok', 'Clase quitada.');
+    }
+
+    public function conceptos()
+    {
+        return view('master/conceptos', [
+            'conceptos' => (new ConceptosRemuneracion())->lista(),
+        ]);
+    }
+
+    public function crearConcepto(): RedirectResponse
+    {
+        $resultado = (new ConceptosRemuneracion())->crear((string) $this->request->getPost('nombre'));
+        if (! $resultado['ok']) {
+            return redirect()->to('/master/conceptos')->withInput()->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to('/master/conceptos')->with('ok', 'Concepto creado. El administrador ya puede usarlo en las cuentas y en la clasificación.');
+    }
+
+    public function renombrarConcepto(int $id): RedirectResponse
+    {
+        $resultado = (new ConceptosRemuneracion())->renombrar($id, (string) $this->request->getPost('nombre'));
+        if (! $resultado['ok']) {
+            return redirect()->to('/master/conceptos')->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to('/master/conceptos')->with('ok', 'Nombre del concepto guardado.');
+    }
+
+    public function quitarConcepto(int $id): RedirectResponse
+    {
+        $resultado = (new ConceptosRemuneracion())->quitar($id);
+        if (! $resultado['ok']) {
+            return redirect()->to('/master/conceptos')->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to('/master/conceptos')->with('ok', 'Concepto quitado.');
     }
 
     public function vigencia(int $id): RedirectResponse

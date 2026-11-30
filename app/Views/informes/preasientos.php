@@ -6,7 +6,7 @@
 <header class="pagina">
     <div>
         <h1>Preasientos</h1>
-        <p>Preasientos del mes, antes de ingresarlos al ERP. Al entregar un fondo sale el dinero y nace el fondo por rendir. Al rendir, ese fondo pasa al gasto. Viático, asignación y bien pasan a la liquidación de sueldo. El mes queda por persona o en un solo comprobante. No hay uno por rendición ni por fondo.</p>
+        <p>Preasientos del mes, antes de ingresarlos al ERP. Al entregar un fondo sale el dinero y nace el fondo por rendir. Al rendir, ese fondo pasa al gasto. Los conceptos de remuneración pasan a la liquidación de sueldo. El mes queda por persona o en un solo comprobante. No hay uno por rendición ni por fondo.</p>
     </div>
     <div class="lado">
         <a class="boton claro" href="<?= base_url('informes/contabilizados?anio=' . $anio . '&mes=' . $mes) ?>">Asientos contabilizados</a>

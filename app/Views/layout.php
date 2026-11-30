@@ -82,6 +82,7 @@
             <?php if ($esMaestro) : ?>
                 <a<?= $ruta === 'master' ? ' class="activa"' : '' ?> href="<?= base_url('master') ?>">Empresas</a>
                 <a<?= $ruta === 'master/clases' ? ' class="activa"' : '' ?> href="<?= base_url('master/clases') ?>">Clases</a>
+                <a<?= $ruta === 'master/conceptos' ? ' class="activa"' : '' ?> href="<?= base_url('master/conceptos') ?>">Conceptos</a>
             <?php elseif (session('usuario_id')) : ?>
                 <a<?= ($ruta === 'gastos' || (str_starts_with($ruta, 'gastos/') && $ruta !== 'gastos/legalizados')) ? ' class="activa"' : '' ?> href="<?= base_url('gastos') ?>">Gastos</a>
                 <a<?= $marca('rendiciones') ?> href="<?= base_url('rendiciones') ?>">Rendiciones</a>

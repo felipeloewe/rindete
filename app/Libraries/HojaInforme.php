@@ -70,9 +70,7 @@ class HojaInforme
                 ]),
             ],
             'remuneraciones' => [
-                self::detalle('Remuneraciones', ['Persona', 'Viático', 'Asignación', 'Bien', 'A liquidación'], $filas, static fn (array $fila): array => [
-                    (string) $fila['nombre'], $dinero($fila['viatico']), $dinero($fila['asignacion']), $dinero($fila['bien']), $dinero($fila['total']),
-                ]),
+                self::tablaRemuneraciones($datos, $filas, $dinero),
             ],
             'tarjeta' => [
                 self::detalle('Tarjeta', ['Persona', 'Tarjeta', 'Cargo', 'Facturas por pagar', 'Validación', 'Rendido'], $filas, static fn (array $fila): array => [
@@ -155,6 +153,44 @@ class HojaInforme
     private static function grupo(string $titulo, array $headers, array $filas, callable $fila): array
     {
         return self::detalle($titulo, $headers, $filas, $fila);
+    }
+
+    /**
+     * @param array<string, mixed> $datos
+     * @param list<array<string, mixed>> $filas
+     * @param callable(mixed, ?string=): string $dinero
+     *
+     * @return array{titulo: string, headers: list<string>, filas: list<list<string>>}
+     */
+    private static function tablaRemuneraciones(array $datos, array $filas, callable $dinero): array
+    {
+        $conceptos = is_array($datos['conceptos'] ?? null) && $datos['conceptos'] !== []
+            ? $datos['conceptos']
+            : [
+                ['codigo' => 'viatico', 'nombre' => 'Viático'],
+                ['codigo' => 'asignacion', 'nombre' => 'Asignación'],
+                ['codigo' => 'bien', 'nombre' => 'Bien'],
+            ];
+        $headers = ['Persona'];
+        foreach ($conceptos as $concepto) {
+            if (is_array($concepto)) {
+                $headers[] = (string) ($concepto['nombre'] ?? '');
+            }
+        }
+        $headers[] = 'A liquidación';
+
+        return self::detalle('Remuneraciones', $headers, $filas, static function (array $fila) use ($conceptos, $dinero): array {
+            $linea = [(string) $fila['nombre']];
+            foreach ($conceptos as $concepto) {
+                if (! is_array($concepto)) {
+                    continue;
+                }
+                $linea[] = $dinero($fila[(string) ($concepto['codigo'] ?? '')] ?? 0);
+            }
+            $linea[] = $dinero($fila['total'] ?? 0);
+
+            return $linea;
+        });
     }
 
     /**

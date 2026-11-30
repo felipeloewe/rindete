@@ -13,11 +13,26 @@
 <section class="bloque">
     <?= $this->include('informes/filtros') ?>
 </section>
+<?php
+    $columnas = $conceptos ?? [
+        ['codigo' => 'viatico', 'nombre' => 'Viático'],
+        ['codigo' => 'asignacion', 'nombre' => 'Asignación'],
+        ['codigo' => 'bien', 'nombre' => 'Bien'],
+    ];
+?>
 <?php if ($filas === []) : ?>
-    <p class="bloque">En este período no hay viático, asignación ni bien rendido.</p>
+    <p class="bloque">En este período no hay conceptos de remuneración rendidos.</p>
 <?php else : ?>
     <table class="tabla">
-        <thead><tr><th>Persona</th><th>Viático</th><th>Asignación</th><th>Bien</th><th>A liquidación</th></tr></thead>
+        <thead>
+            <tr>
+                <th>Persona</th>
+                <?php foreach ($columnas as $columna) : ?>
+                    <th><?= esc($columna['nombre']) ?></th>
+                <?php endforeach ?>
+                <th>A liquidación</th>
+            </tr>
+        </thead>
         <tbody>
             <?php foreach ($filas as $fila) : ?>
                 <tr>
@@ -29,9 +44,9 @@
                             <?php endif ?>
                         <?php endforeach ?>
                     </td>
-                    <td><?= esc(\App\Libraries\Montos::formato((float) $fila['viatico'], $moneda)) ?></td>
-                    <td><?= esc(\App\Libraries\Montos::formato((float) $fila['asignacion'], $moneda)) ?></td>
-                    <td><?= esc(\App\Libraries\Montos::formato((float) $fila['bien'], $moneda)) ?></td>
+                    <?php foreach ($columnas as $columna) : ?>
+                        <td><?= esc(\App\Libraries\Montos::formato((float) ($fila[$columna['codigo']] ?? 0), $moneda)) ?></td>
+                    <?php endforeach ?>
                     <td><?= esc(\App\Libraries\Montos::formato((float) $fila['total'], $moneda)) ?></td>
                 </tr>
             <?php endforeach ?>
