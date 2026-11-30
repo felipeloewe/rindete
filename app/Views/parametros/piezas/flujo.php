@@ -25,7 +25,10 @@
     </div>
     <button class="boton" type="submit">Agregar al flujo</button>
 </form>
-<?php if ($aceptadores !== []) : ?>
+<?php if ($aceptadores === []) : ?>
+    <?php $defecto = (new \App\Libraries\SolicitudServicio())->cola((int) $empresa['id']); ?>
+    <p><?= $defecto === [] ? 'No hay un administrador activo para aceptar las solicitudes.' : 'Si no agregas a nadie, acepta ' . esc($nombres['usuarios'][(int) $defecto[0]['usuario_id']] ?? 'el administrador') . '.' ?></p>
+<?php else : ?>
     <table class="tabla">
         <tbody>
             <?php foreach ($aceptadores as $paso) : ?>

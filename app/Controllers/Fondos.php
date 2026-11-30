@@ -10,7 +10,6 @@ use App\Libraries\NominaFondos;
 use App\Libraries\Paises;
 use App\Libraries\Sesion;
 use App\Libraries\SolicitudServicio;
-use App\Models\AceptadorModel;
 use App\Models\CategoriaModel;
 use App\Models\FondoModel;
 use App\Models\SolicitudModel;
@@ -389,7 +388,7 @@ class Fondos extends BaseController
         if ($estado !== 'en_aceptacion') {
             return $filas;
         }
-        $cola = model(AceptadorModel::class)->where('empresa_id', $empresaId)->orderBy('orden', 'ASC')->orderBy('id', 'ASC')->findAll();
+        $cola = (new SolicitudServicio())->cola($empresaId);
         foreach ($cola as $aceptador) {
             if (isset($decididos[(int) $aceptador['usuario_id'] . '|' . (int) $aceptador['orden']])) {
                 continue;

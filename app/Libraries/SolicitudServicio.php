@@ -8,6 +8,7 @@ use App\Models\AceptadorModel;
 use App\Models\CategoriaModel;
 use App\Models\FondoModel;
 use App\Models\SolicitudModel;
+use App\Models\UsuarioModel;
 
 class SolicitudServicio
 {
@@ -203,15 +204,34 @@ class SolicitudServicio
     }
 
     /**
+     * La cola configurada. Si no hay nadie, acepta el administrador activo más antiguo.
+     *
      * @return list<array<string, mixed>>
      */
-    private function cola(int $empresaId): array
+    public function cola(int $empresaId): array
     {
-        return model(AceptadorModel::class)
+        $cola = model(AceptadorModel::class)
             ->where('empresa_id', $empresaId)
             ->orderBy('orden', 'ASC')
             ->orderBy('id', 'ASC')
             ->findAll();
+        if ($cola !== []) {
+            return $cola;
+        }
+        $admin = model(UsuarioModel::class)
+            ->where('empresa_id', $empresaId)
+            ->where('rol', 'administrador')
+            ->where('activo', 1)
+            ->orderBy('id', 'ASC')
+            ->first();
+        if (! is_array($admin)) {
+            return [];
+        }
+
+        return [[
+            'usuario_id' => (int) $admin['id'],
+            'orden'      => 0,
+        ]];
     }
 
     /**

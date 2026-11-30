@@ -25,14 +25,22 @@ final class FondosTest extends CIUnitTestCase
     protected $namespace = 'App';
     protected $refresh   = true;
 
-    public function testSinFlujoLaSolicitudQuedaAceptada(): void
+    public function testSinFlujoAceptaElAdministrador(): void
     {
         [$ana, $empresa] = $this->empresa();
+        $luis = $this->rendidor((int) $empresa['id']);
+        model(EmpresaModel::class)->update($empresa['id'], ['detener_tipo' => 0]);
+        $empresa = model(EmpresaModel::class)->find($empresa['id']);
         $categoria = model(CategoriaModel::class)->where('nombre', 'Alimentación')->first();
-        $pedido = (new SolicitudServicio())->pedir($ana, $empresa, 'Viaje corto', '8000', (int) $categoria['id']);
+        $servicio = new SolicitudServicio();
+        $pedido = $servicio->pedir($luis, $empresa, 'Viaje corto', '8000', (int) $categoria['id']);
 
         $this->assertTrue($pedido['ok'], implode(' ', $pedido['errores']));
-        $this->assertSame('aceptada', $pedido['solicitud']['estado']);
+        $this->assertSame('en_aceptacion', $pedido['solicitud']['estado']);
+        $this->assertSame((int) $ana['id'], (int) $pedido['solicitud']['turno_usuario_id']);
+        $this->assertFalse($servicio->aceptar($pedido['solicitud'], $luis)['ok']);
+        $aceptada = $servicio->aceptar($pedido['solicitud'], $ana);
+        $this->assertSame('aceptada', $aceptada['solicitud']['estado']);
         $this->assertSame(0, model(FondoModel::class)->countAllResults());
     }
 
@@ -100,7 +108,9 @@ final class FondosTest extends CIUnitTestCase
             $seguridad->getTokenName()     => $seguridad->getHash(),
         ]);
         $envio->assertRedirect();
-        $this->assertSame('aceptada', model(SolicitudModel::class)->first()['estado']);
+        $guardada = model(SolicitudModel::class)->first();
+        $this->assertSame('en_aceptacion', $guardada['estado']);
+        $this->assertSame((int) $ana['id'], (int) $guardada['turno_usuario_id']);
     }
 
     public function testElMenuSeparaLoDelUsuarioDeLoDelAdministrador(): void
