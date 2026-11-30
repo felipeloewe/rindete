@@ -11,7 +11,7 @@
                 <select name="cuenta_id">
                     <option value="0">Sin cuenta</option>
                     <?php foreach ($cuentas as $cuenta) : ?>
-                        <?php if ($cuenta['clase'] !== 'generica') continue; ?>
+                        <?php if (! (new \App\Libraries\ClasesCuenta())->esGasto((string) $cuenta['clase'])) continue; ?>
                         <option value="<?= esc($cuenta['id']) ?>" <?= $cuentaActual === (int) $cuenta['id'] ? 'selected' : '' ?>><?= esc($cuenta['codigo']) ?> <?= esc($cuenta['nombre']) ?></option>
                     <?php endforeach ?>
                 </select>

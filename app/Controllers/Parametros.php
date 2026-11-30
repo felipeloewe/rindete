@@ -42,7 +42,7 @@ class Parametros extends BaseController
     private const PIEZAS = [
         'cuentas' => [
             'titulo' => 'Cuentas',
-            'bajada' => 'La genérica clasifica el gasto. La de remuneración se usa cuando el concepto se traspasa a la nómina: el de la persona, si existe, y si no el general.',
+            'bajada' => 'Las clases las define el superadmin. La que clasifica el gasto arma el preasiento. La que pasa a la liquidación usa el concepto de la persona, si existe, y si no el general.',
         ],
         'clasificacion' => [
             'titulo' => 'Clasificación',
@@ -185,6 +185,7 @@ class Parametros extends BaseController
             'destinos'    => self::DESTINOS,
             'sistemas'    => SistemasErp::CATALOGO,
             'conceptos'   => self::CONCEPTOS,
+            'clases'      => (new \App\Libraries\ClasesCuenta())->lista(true),
             'moneda'      => Paises::pais((string) ($empresa['pais'] ?? ''))['moneda'] ?? 'USD',
             'nombres'     => $this->nombres($usuarios, $categorias, $cuentas),
             'formas'      => (new \App\Libraries\FormasPago())->lista($empresaId),
@@ -216,10 +217,12 @@ class Parametros extends BaseController
         $nombre   = mb_substr(trim((string) $this->request->getPost('nombre')), 0, 120);
         $concepto = (string) $this->request->getPost('concepto');
         $dueno    = (int) $this->request->getPost('usuario_id');
-        if (! in_array($clase, ['generica', 'remuneracion'], true) || $codigo === '' || $nombre === '') {
+        $catalogo = new \App\Libraries\ClasesCuenta();
+        $elegida  = $catalogo->porCodigo($clase);
+        if ($elegida === null || (int) ($elegida['activa'] ?? 0) !== 1 || $codigo === '' || $nombre === '') {
             return redirect()->to('/parametros/cuentas')->with('error', 'Escribe el código y el nombre de la cuenta.');
         }
-        if ($clase === 'generica') {
+        if ($catalogo->esGasto($clase)) {
             $concepto = '';
             $dueno    = 0;
         } elseif (! isset(self::CONCEPTOS[$concepto])) {
@@ -322,8 +325,8 @@ class Parametros extends BaseController
         if (! in_array($concepto, ['', 'viatico', 'asignacion', 'bien'], true)) {
             return redirect()->to('/parametros/clasificacion')->with('error', 'Elige viático, asignación o bien.');
         }
-        if ($categoria === null || ($cuentaId > 0 && ($cuenta === null || $cuenta['clase'] !== 'generica'))) {
-            return redirect()->to('/parametros/clasificacion')->with('error', 'Elige una categoría y una cuenta genérica.');
+        if ($categoria === null || ($cuentaId > 0 && ($cuenta === null || ! (new \App\Libraries\ClasesCuenta())->esGasto((string) $cuenta['clase'])))) {
+            return redirect()->to('/parametros/clasificacion')->with('error', 'Elige una categoría y una cuenta que clasifique el gasto.');
         }
         model(CategoriaModel::class)->update($categoria['id'], ['concepto' => $concepto]);
         $db = db_connect();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\ClasesCuenta;
 use App\Libraries\CorreoAcceso;
 use App\Libraries\Incorporacion;
 use App\Libraries\MaestroSesion;
@@ -103,6 +104,49 @@ class Maestro extends BaseController
         }
 
         return redirect()->to('/master')->with('ok', (string) ($resultado['aviso'] ?? 'Listo.'));
+    }
+
+    public function clases()
+    {
+        $clases = new ClasesCuenta();
+
+        return view('master/clases', [
+            'clases' => $clases->lista(),
+            'usos'   => ClasesCuenta::USOS,
+        ]);
+    }
+
+    public function crearClase(): RedirectResponse
+    {
+        $resultado = (new ClasesCuenta())->crear(
+            (string) $this->request->getPost('nombre'),
+            (string) $this->request->getPost('uso'),
+        );
+        if (! $resultado['ok']) {
+            return redirect()->to('/master/clases')->withInput()->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to('/master/clases')->with('ok', 'Clase creada. El administrador ya puede usarla en las cuentas.');
+    }
+
+    public function renombrarClase(int $id): RedirectResponse
+    {
+        $resultado = (new ClasesCuenta())->renombrar($id, (string) $this->request->getPost('nombre'));
+        if (! $resultado['ok']) {
+            return redirect()->to('/master/clases')->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to('/master/clases')->with('ok', 'Nombre de la clase guardado.');
+    }
+
+    public function quitarClase(int $id): RedirectResponse
+    {
+        $resultado = (new ClasesCuenta())->quitar($id);
+        if (! $resultado['ok']) {
+            return redirect()->to('/master/clases')->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to('/master/clases')->with('ok', 'Clase quitada.');
     }
 
     public function vigencia(int $id): RedirectResponse

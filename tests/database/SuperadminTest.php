@@ -5,8 +5,11 @@ declare(strict_types=1);
 use App\Libraries\Incorporacion;
 use App\Libraries\PersonaServicio;
 use App\Libraries\Planes;
+use App\Libraries\PoliticaDatos;
 use App\Libraries\TableroMaestro;
 use App\Models\CategoriaModel;
+use App\Models\ClaseCuentaModel;
+use App\Models\CuentaModel;
 use App\Models\EmpresaModel;
 use App\Models\GastoModel;
 use App\Models\UsuarioModel;
@@ -312,6 +315,78 @@ final class SuperadminTest extends CIUnitTestCase
         $this->assertSame('Tesorero y usuario', $papeles['tomas@acme.test']);
         $this->assertSame('1 / 4', $luego['empresas'][0]['cupo']);
         $this->assertSame(1, Planes::rendidores((int) $empresa['id']));
+    }
+
+    public function testElSuperadminCreaLasClasesDeCuenta(): void
+    {
+        $this->get('master/clases')->assertRedirectTo(site_url('master'));
+
+        $maestro = db_connect()->table('maestros')->where('usuario', 'Master')->get()->getRowArray();
+        db_connect()->table('maestros')->where('id', $maestro['id'])->update(['debe_cambiar' => 0]);
+        $this->withSession(['maestro_id' => $maestro['id']]);
+
+        $pagina = $this->get('master/clases');
+        $pagina->assertOK();
+        $cuerpo = html_entity_decode($pagina->getBody());
+        $this->assertStringContainsString('Genérica', $cuerpo);
+        $this->assertStringContainsString('Remuneración', $cuerpo);
+        $this->assertStringContainsString('Clasifica el gasto', $cuerpo);
+        $this->assertStringContainsString('Pasa a la liquidación', $cuerpo);
+        $this->assertStringContainsString('>Clases</a>', $cuerpo);
+
+        $crea = $this->postForm('master/clases', ['nombre' => 'Anticipo', 'uso' => 'gasto']);
+        $crea->assertRedirectTo(site_url('master/clases'));
+        $crea->assertSessionHas('ok', 'Clase creada. El administrador ya puede usarla en las cuentas.');
+        $anticipo = model(ClaseCuentaModel::class)->where('codigo', 'anticipo')->first();
+        $this->assertSame('gasto', $anticipo['uso']);
+
+        $generica = model(ClaseCuentaModel::class)->where('codigo', 'generica')->first();
+        $no = $this->postForm('master/clases/' . $generica['id'] . '/quitar', []);
+        $no->assertSessionHas('errores');
+        $this->assertNotNull(model(ClaseCuentaModel::class)->find($generica['id']));
+
+        $alta = (new Incorporacion())->abrir([
+            'pais'      => 'CL',
+            'empresa'   => 'Acme SpA',
+            'id_fiscal' => '12.345.678-5',
+            'nombre'    => 'Ana Pérez',
+            'email'     => 'ana@acme.test',
+            'plan'      => 'free',
+        ]);
+        $this->assertTrue($alta['ok'], implode(' ', $alta['errores']));
+        $ana = model(UsuarioModel::class)->porEmail('ana@acme.test');
+        model(UsuarioModel::class)->update($ana['id'], ['clave_inicial' => 0] + PoliticaDatos::marca());
+        $this->withSession(['usuario_id' => $ana['id']]);
+
+        $cuentas = $this->get('parametros/cuentas');
+        $cuentas->assertOK();
+        $this->assertStringContainsString('Anticipo', html_entity_decode($cuentas->getBody()));
+        $guardada = $this->postForm('parametros/cuentas', [
+            'clase'      => 'anticipo',
+            'codigo'     => '1101',
+            'nombre'     => 'Anticipos',
+            'concepto'   => 'viatico',
+            'usuario_id' => (string) $ana['id'],
+        ]);
+        $guardada->assertSessionHas('ok', 'Cuenta guardada.');
+        $cuenta = model(CuentaModel::class)->where('codigo', '1101')->first();
+        $this->assertSame('anticipo', $cuenta['clase']);
+        $this->assertSame('', (string) $cuenta['concepto']);
+        $this->assertTrue($cuenta['usuario_id'] === null || (int) $cuenta['usuario_id'] === 0);
+
+        $sinConcepto = $this->postForm('parametros/cuentas', [
+            'clase'      => 'remuneracion',
+            'codigo'     => '6101',
+            'nombre'     => 'Viático',
+            'concepto'   => '',
+            'usuario_id' => '0',
+        ]);
+        $sinConcepto->assertSessionHas('error', 'Elige viático, asignación o bien.');
+
+        $this->withSession(['maestro_id' => $maestro['id']]);
+        $ocupada = $this->postForm('master/clases/' . $anticipo['id'] . '/quitar', []);
+        $ocupada->assertSessionHas('errores');
+        $this->assertNotNull(model(ClaseCuentaModel::class)->find($anticipo['id']));
     }
 
     /**

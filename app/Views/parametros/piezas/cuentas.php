@@ -3,8 +3,9 @@
     <div class="grid-2">
         <label>Clase
             <select name="clase">
-                <option value="generica">Genérica</option>
-                <option value="remuneracion">Remuneración</option>
+                <?php foreach ($clases as $clase) : ?>
+                    <option value="<?= esc($clase['codigo']) ?>"><?= esc($clase['nombre']) ?></option>
+                <?php endforeach ?>
             </select>
         </label>
         <label>Código
@@ -42,7 +43,15 @@
                 <tr>
                     <td><?= esc($cuenta['codigo']) ?> <?= esc($cuenta['nombre']) ?></td>
                     <td>
-                        <?= $cuenta['clase'] === 'remuneracion' ? 'Remuneración' : 'Genérica' ?>
+                        <?php
+                            $nombreClase = (string) $cuenta['clase'];
+                            foreach ($clases as $clase) {
+                                if ((string) $clase['codigo'] === (string) $cuenta['clase']) {
+                                    $nombreClase = (string) $clase['nombre'];
+                                }
+                            }
+                        ?>
+                        <?= esc($nombreClase) ?>
                         <?php if ($cuenta['concepto'] !== '') : ?>
                             · <?= esc($conceptos[$cuenta['concepto']] ?? $cuenta['concepto']) ?>
                         <?php endif ?>

@@ -17,7 +17,7 @@
 <div class="mosaico">
     <a class="losa losa-gastos" href="<?= base_url('parametros/cuentas') ?>">
         <strong>Cuentas</strong>
-        <span>Genéricas y de remuneración.</span>
+        <span>Las clases que dejó el superadmin.</span>
     </a>
     <a class="losa losa-rendiciones" href="<?= base_url('parametros/clasificacion') ?>">
         <strong>Clasificación</strong>

@@ -59,7 +59,7 @@ final class RendicionDirecta
     {
         $propia = model(CuentaModel::class)
             ->where('empresa_id', $empresaId)
-            ->where('clase', 'remuneracion')
+            ->whereIn('clase', (new ClasesCuenta())->codigos(ClasesCuenta::REMUNERACION))
             ->where('concepto', $concepto)
             ->where('usuario_id', $usuarioId)
             ->where('activa', 1)
@@ -71,7 +71,7 @@ final class RendicionDirecta
 
         $general = model(CuentaModel::class)
             ->where('empresa_id', $empresaId)
-            ->where('clase', 'remuneracion')
+            ->whereIn('clase', (new ClasesCuenta())->codigos(ClasesCuenta::REMUNERACION))
             ->where('concepto', $concepto)
             ->where('usuario_id', null)
             ->where('activa', 1)

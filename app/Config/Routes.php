@@ -21,6 +21,10 @@ $routes->group('master', ['filter' => 'maestro'], static function (RouteCollecti
     $routes->post('empresas/(:num)/administrador', 'Maestro::administrador/$1');
     $routes->post('usuarios/(:num)/rendidor', 'Maestro::rendidor/$1');
     $routes->post('empresas/(:num)/vigencia', 'Maestro::vigencia/$1');
+    $routes->get('clases', 'Maestro::clases');
+    $routes->post('clases', 'Maestro::crearClase');
+    $routes->post('clases/(:num)/quitar', 'Maestro::quitarClase/$1');
+    $routes->post('clases/(:num)', 'Maestro::renombrarClase/$1');
 });
 $routes->get('politicas', 'Politicas::ver');
 $routes->get('condiciones', 'Politicas::condiciones');
