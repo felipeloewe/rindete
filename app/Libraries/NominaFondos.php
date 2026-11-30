@@ -218,8 +218,8 @@ class NominaFondos
         $solicitudes = model(SolicitudModel::class)
             ->where('empresa_id', $empresaId)
             ->whereIn('estado', ['aceptada', 'entregada'])
-            ->where('creada >=', $desde)
-            ->where('creada <', $hasta)
+            ->where("COALESCE(resuelta, creada) >= '" . $desde . "'", null, false)
+            ->where("COALESCE(resuelta, creada) < '" . $hasta . "'", null, false)
             ->orderBy('id', 'ASC')
             ->findAll();
         foreach ($solicitudes as $solicitud) {
@@ -265,8 +265,8 @@ class NominaFondos
         $items = model(SolicitudModel::class)
             ->where('empresa_id', $empresaId)
             ->where('estado', 'aceptada')
-            ->where('creada >=', $desde)
-            ->where('creada <', $hasta)
+            ->where("COALESCE(resuelta, creada) >= '" . $desde . "'", null, false)
+            ->where("COALESCE(resuelta, creada) < '" . $hasta . "'", null, false)
             ->orderBy('id', 'ASC')
             ->findAll();
 
@@ -274,6 +274,49 @@ class NominaFondos
             $items,
             static fn (array $item): bool => ! in_array((int) $item['id'], $ocupadas, true),
         ));
+    }
+
+    /**
+     * Solicitudes aceptadas que siguen sin nómina y que quedaron fuera del mes elegido.
+     *
+     * @return list<array{anio: int, mes: int, cantidad: int}>
+     */
+    public function atrasadas(int $empresaId, int $anio, int $mes): array
+    {
+        [$desde, $hasta] = $this->limites($anio, $mes);
+        $ocupadas = array_map(
+            static fn (array $fila): int => (int) $fila['solicitud_id'],
+            db_connect()->table('nomina_lineas')
+                ->select('nomina_lineas.solicitud_id')
+                ->join('nominas', 'nominas.id = nomina_lineas.nomina_id')
+                ->where('nominas.empresa_id', $empresaId)
+                ->get()
+                ->getResultArray(),
+        );
+        $grupos = [];
+        $items = model(SolicitudModel::class)
+            ->where('empresa_id', $empresaId)
+            ->where('estado', 'aceptada')
+            ->orderBy('id', 'ASC')
+            ->findAll();
+        foreach ($items as $item) {
+            if (in_array((int) $item['id'], $ocupadas, true)) {
+                continue;
+            }
+            $fecha = (string) ($item['resuelta'] ?? '') !== '' ? (string) $item['resuelta'] : (string) $item['creada'];
+            if ($fecha >= $desde && $fecha < $hasta) {
+                continue;
+            }
+            $clave = substr($fecha, 0, 7);
+            $grupos[$clave] = ($grupos[$clave] ?? 0) + 1;
+        }
+        ksort($grupos);
+        $salida = [];
+        foreach ($grupos as $clave => $cantidad) {
+            $salida[] = ['anio' => (int) substr((string) $clave, 0, 4), 'mes' => (int) substr((string) $clave, 5, 2), 'cantidad' => $cantidad];
+        }
+
+        return $salida;
     }
 
     /**

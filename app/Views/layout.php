@@ -68,6 +68,7 @@
 ?>
 <body class="etapa-<?= esc($etapa !== '' ? $etapa : 'trabajo') ?> sec-<?= esc($seccion) ?>">
     <div class="franja"></div>
+    <div class="cabecera">
     <header class="top">
         <a class="marca" href="<?= base_url($esMaestro ? 'master' : (session('usuario_id') ? 'panel' : '/')) ?>">
             <svg class="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
@@ -81,27 +82,16 @@
                 <a class="activa" href="<?= base_url('master') ?>">Empresas</a>
             <?php elseif (session('usuario_id')) : ?>
                 <a<?= ($ruta === 'gastos' || (str_starts_with($ruta, 'gastos/') && $ruta !== 'gastos/legalizados')) ? ' class="activa"' : '' ?> href="<?= base_url('gastos') ?>">Gastos</a>
-                <?php if ($esAdmin) : ?>
-                    <a<?= $ruta === 'gastos/legalizados' ? ' class="activa"' : '' ?> href="<?= base_url('gastos/legalizados') ?>">Legalizados</a>
-                <?php endif ?>
                 <a<?= $marca('rendiciones') ?> href="<?= base_url('rendiciones') ?>">Rendiciones</a>
                 <a<?= $marca('fondos') ?> href="<?= base_url('fondos') ?>">Fondos</a>
                 <a<?= $marca('informes') ?> href="<?= base_url('informes') ?>">Informes</a>
-                <?php if ($esAdmin) : ?>
-                    <a<?= $marca('categorias') ?> href="<?= base_url('categorias') ?>">Categorías</a>
-                    <?php $esIntegracion = $ruta === 'parametros/medios' || str_starts_with($ruta, 'parametros/medios/'); ?>
-                    <a<?= ! $esIntegracion && ($ruta === 'parametros' || str_starts_with($ruta, 'parametros/')) ? ' class="activa"' : '' ?> href="<?= base_url('parametros') ?>">Parámetros</a>
-                    <a<?= $esIntegracion ? ' class="activa"' : '' ?> href="<?= base_url('parametros/medios') ?>">Integraciones</a>
-                    <a<?= $marca('modulos') ?> href="<?= base_url('modulos') ?>">Módulos</a>
-                    <a<?= $marca('personas') ?> href="<?= base_url('personas') ?>">Usuarios</a>
-                    <a<?= $marca('empresa') ?> href="<?= base_url('empresa') ?>">Empresa</a>
-                <?php endif ?>
             <?php endif ?>
         </nav>
         <div class="lado">
             <?php if ($esMaestro) : ?>
                 <a class="enlace" href="<?= base_url('master/salir') ?>">Salir</a>
             <?php elseif (session('usuario_id')) : ?>
+                <span class="rol <?= $esAdmin ? 'rol-admin' : 'rol-usuario' ?>"><?= $esAdmin ? 'Administrador' : 'Usuario' ?></span>
                 <a class="boton perfil<?= $ruta === 'cuenta' || str_starts_with($ruta, 'cuenta/') ? ' activa' : '' ?>" href="<?= base_url('cuenta') ?>">Mi perfil</a>
             <?php else : ?>
                 <a class="enlace" href="<?= base_url('login') ?>">Entrar</a>
@@ -109,6 +99,20 @@
             <?php endif ?>
         </div>
     </header>
+    <?php if (! $esMaestro && $esAdmin) : ?>
+        <?php $esIntegracion = $ruta === 'parametros/medios' || str_starts_with($ruta, 'parametros/medios/'); ?>
+        <div class="barra-admin" role="navigation" aria-label="Administración">
+            <span class="barra-etiqueta">Administración</span>
+            <a<?= $ruta === 'gastos/legalizados' ? ' class="activa"' : '' ?> href="<?= base_url('gastos/legalizados') ?>">Legalizados</a>
+            <a<?= $marca('categorias') ?> href="<?= base_url('categorias') ?>">Categorías</a>
+            <a<?= ! $esIntegracion && ($ruta === 'parametros' || str_starts_with($ruta, 'parametros/')) ? ' class="activa"' : '' ?> href="<?= base_url('parametros') ?>">Parámetros</a>
+            <a<?= $esIntegracion ? ' class="activa"' : '' ?> href="<?= base_url('parametros/medios') ?>">Integraciones</a>
+            <a<?= $marca('modulos') ?> href="<?= base_url('modulos') ?>">Módulos</a>
+            <a<?= $marca('personas') ?> href="<?= base_url('personas') ?>">Usuarios</a>
+            <a<?= $marca('empresa') ?> href="<?= base_url('empresa') ?>">Empresa</a>
+        </div>
+    <?php endif ?>
+    </div>
     <main>
         <?php if (session('ok')) : ?>
             <p class="aviso ok"><?= esc(session('ok')) ?></p>

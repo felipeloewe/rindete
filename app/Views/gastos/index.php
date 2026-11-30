@@ -9,7 +9,9 @@
         <?php if (! empty($esAdmin)) : ?>
             <a class="boton claro" href="<?= base_url('gastos/legalizados') ?>">Documentos legalizados</a>
         <?php endif ?>
-        <a class="boton" href="<?= base_url('gastos/nuevo') ?>">Nuevo gasto</a>
+        <?php if (! empty($puedeRendir)) : ?>
+            <a class="boton" href="<?= base_url('gastos/nuevo') ?>">Nuevo gasto</a>
+        <?php endif ?>
     </div>
 </header>
 <section class="bloque">

@@ -10,6 +10,7 @@ use App\Libraries\NominaFondos;
 use App\Libraries\Paises;
 use App\Libraries\Sesion;
 use App\Libraries\SolicitudServicio;
+use App\Models\AceptadorModel;
 use App\Models\CategoriaModel;
 use App\Models\FondoModel;
 use App\Models\SolicitudModel;
@@ -28,12 +29,23 @@ class Fondos extends BaseController
         if ($usuario['rol'] === 'rendidor') {
             $fondos->where('usuario_id', $usuario['id']);
         }
+        $esAdmin = $usuario['rol'] === 'administrador';
+        $enTurno = array_values(array_filter(
+            $solicitudes,
+            static fn (array $item): bool => (string) $item['estado'] === 'en_aceptacion' && (int) $item['turno_usuario_id'] === (int) $usuario['id'],
+        ));
+        $porEntregar = $esAdmin
+            ? array_values(array_filter($solicitudes, static fn (array $item): bool => (string) $item['estado'] === 'aceptada'))
+            : [];
 
         return view('fondos/index', [
             'solicitudes' => $solicitudes,
+            'enTurno'     => $enTurno,
+            'porEntregar' => $porEntregar,
             'fondos'      => $fondos->orderBy('id', 'DESC')->findAll(),
             'nombres'     => $this->nombres((int) $empresa['id']),
-            'esAdmin'     => $usuario['rol'] === 'administrador',
+            'esAdmin'     => $esAdmin,
+            'puedeRendir' => Planes::esRendidor($usuario),
         ]);
     }
 
@@ -54,6 +66,8 @@ class Fondos extends BaseController
             'repetidas'   => $servicio->repetidas((int) $empresa['id'], $anio, $mes),
             'nominas'     => $servicio->delMes((int) $empresa['id'], $anio, $mes),
             'nombres'      => $this->nombres((int) $empresa['id']),
+            'ruts'         => $this->ruts((int) $empresa['id']),
+            'atrasadas'    => $servicio->atrasadas((int) $empresa['id'], $anio, $mes),
             'cuentas'      => $this->cuentasBanco((int) $empresa['id']),
             'bancosPersona'=> $this->bancosPersona((int) $empresa['id']),
             'bancos'       => BancosChile::CODIGOS,
@@ -174,6 +188,7 @@ class Fondos extends BaseController
         $pasos = db_connect()->table('solicitud_pasos')->where('solicitud_id', $solicitud['id'])->orderBy('id', 'ASC')->get()->getResultArray();
 
         return view('fondos/ver', [
+            'flujo'     => $this->flujo($solicitud, $pasos, (int) $empresa['id']),
             'solicitud' => $solicitud,
             'categoria' => is_array($categoria) ? $categoria : null,
             'fondo'     => is_array($fondo) ? $fondo : null,
@@ -195,7 +210,9 @@ class Fondos extends BaseController
             return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
         }
 
-        return redirect()->to('/fondos/' . $id)->with('ok', $this->aviso((string) $resultado['solicitud']['estado']));
+        $estado = (string) $resultado['solicitud']['estado'];
+
+        return redirect()->to($estado === 'en_aceptacion' ? '/fondos' : '/fondos/' . $id)->with('ok', $this->aviso($estado));
     }
 
     public function rechazar(int $id)
@@ -209,7 +226,7 @@ class Fondos extends BaseController
             return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
         }
 
-        return redirect()->to('/fondos/' . $id)->with('ok', 'Solicitud rechazada.');
+        return redirect()->to('/fondos')->with('ok', 'Solicitud rechazada.');
     }
 
     public function entregar(int $id)
@@ -329,6 +346,65 @@ class Fondos extends BaseController
         }
 
         return $nombres;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function ruts(int $empresaId): array
+    {
+        $ruts = [];
+        foreach (model(UsuarioModel::class)->where('empresa_id', $empresaId)->findAll() as $persona) {
+            $ruts[(int) $persona['id']] = (string) ($persona['id_fiscal'] ?? '');
+        }
+
+        return $ruts;
+    }
+
+    /**
+     * Quién tiene que aceptar, en orden, y en qué va cada uno.
+     *
+     * @param array<string, mixed>       $solicitud
+     * @param list<array<string, mixed>> $pasos
+     *
+     * @return list<array{usuario_id: int, estado: string, detalle: string, fecha: string}>
+     */
+    private function flujo(array $solicitud, array $pasos, int $empresaId): array
+    {
+        $estado = (string) $solicitud['estado'];
+        if (in_array($estado, ['detenida', 'interna'], true)) {
+            return [];
+        }
+        $filas = [];
+        $decididos = [];
+        foreach ($pasos as $paso) {
+            $decididos[(int) $paso['usuario_id'] . '|' . (int) $paso['orden']] = true;
+            $filas[] = [
+                'usuario_id' => (int) $paso['usuario_id'],
+                'estado'     => (string) $paso['decision'] === 'aceptada' ? 'aceptó' : 'rechazó',
+                'detalle'    => (string) $paso['detalle'],
+                'fecha'      => date('d/m/Y', strtotime((string) $paso['creada'])),
+            ];
+        }
+        if ($estado !== 'en_aceptacion') {
+            return $filas;
+        }
+        $cola = model(AceptadorModel::class)->where('empresa_id', $empresaId)->orderBy('orden', 'ASC')->orderBy('id', 'ASC')->findAll();
+        foreach ($cola as $aceptador) {
+            if (isset($decididos[(int) $aceptador['usuario_id'] . '|' . (int) $aceptador['orden']])) {
+                continue;
+            }
+            $enTurno = (int) $solicitud['turno_usuario_id'] === (int) $aceptador['usuario_id']
+                && (int) $solicitud['turno_orden'] === (int) $aceptador['orden'];
+            $filas[] = [
+                'usuario_id' => (int) $aceptador['usuario_id'],
+                'estado'     => $enTurno ? 'turno' : 'pendiente',
+                'detalle'    => '',
+                'fecha'      => '',
+            ];
+        }
+
+        return $filas;
     }
 
     /**
