@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Libraries;
 
 use App\Models\CategoriaModel;
+use App\Models\FondoModel;
+use App\Models\GastoModel;
+use App\Models\RendicionModel;
 use App\Models\TarjetaModel;
 use App\Models\UsuarioModel;
 
@@ -98,7 +101,6 @@ class TrazadorMedios
                 $estado,
                 $this->fecha((string) ($movimiento['date'] ?? '')),
             );
-            $this->adelantar($empresaId, 'global66', $clave);
             if ($antes === null) {
                 $nuevos++;
             }
@@ -108,7 +110,7 @@ class TrazadorMedios
     }
 
     /**
-     * @return array{filas: list<array<string, mixed>>, categorias: list<array<string, mixed>>}
+     * @return array{filas: list<array<string, mixed>>, categorias: list<array<string, mixed>>, fondos: array<int, list<array<string, mixed>>>}
      */
     public function estado(int $empresaId, int $anio, int $mes, ?int $usuarioId): array
     {
@@ -129,9 +131,21 @@ class TrazadorMedios
             $filas[$i]['persona'] = $nombres[(int) ($fila['usuario_id'] ?? 0)] ?? '';
         }
 
+        $fondos = [];
+        foreach (model(FondoModel::class)->where('empresa_id', $empresaId)->where('estado', 'abierto')->orderBy('id', 'ASC')->findAll() as $fondo) {
+            if (in_array((string) ($fondo['origen'] ?? ''), ['tarjeta', 'caja'], true) || (int) ($fondo['solicitud_id'] ?? 0) < 1) {
+                continue;
+            }
+            if ((float) $fondo['saldo'] <= 0) {
+                continue;
+            }
+            $fondos[(int) $fondo['usuario_id']][] = $fondo;
+        }
+
         return [
             'filas'      => $filas,
             'categorias' => model(CategoriaModel::class)->where('empresa_id', $empresaId)->orderBy('nombre', 'ASC')->findAll(),
+            'fondos'     => $fondos,
         ];
     }
 
@@ -140,7 +154,7 @@ class TrazadorMedios
      *
      * @return array{ok: bool, errores: list<string>, aviso: string}
      */
-    public function rendir(array $usuario, int $empresaId, int $movimientoId, int $categoriaId): array
+    public function rendir(array $usuario, int $empresaId, int $movimientoId, int $categoriaId, int $fondoId = 0): array
     {
         $fila = db_connect()->table('movimientos_medio')->where('empresa_id', $empresaId)->where('id', $movimientoId)->get()->getRowArray();
         if (! is_array($fila) || (string) $fila['estado'] !== 'por_rendir' || (string) $fila['sentido'] !== 'cargo') {
@@ -159,26 +173,72 @@ class TrazadorMedios
         if (! is_array($titular) || (int) $titular['empresa_id'] !== $empresaId) {
             return ['ok' => false, 'errores' => ['Este movimiento lo rinde la persona de la tarjeta.'], 'aviso' => ''];
         }
-        $motivo = trim((string) $fila['detalle']);
-        $cargo = (new CargoTarjeta())->crear(
-            $titular,
-            $empresaId,
-            (int) $tarjeta['id'],
-            $categoriaId,
-            $motivo !== '' ? $motivo : 'Movimiento de la tarjeta',
-            (float) $fila['monto'],
-            $this->moneda((string) $fila['moneda']),
-            false,
-        );
-        if (! $cargo['ok']) {
-            return ['ok' => false, 'errores' => $cargo['errores'], 'aviso' => ''];
+        $categoria = model(CategoriaModel::class)->find($categoriaId);
+        if (! is_array($categoria) || (int) $categoria['empresa_id'] !== $empresaId || (int) $categoria['activa'] !== 1) {
+            return ['ok' => false, 'errores' => ['Elige una categoría de la empresa.'], 'aviso' => ''];
         }
-        db_connect()->table('movimientos_medio')->where('id', $movimientoId)->update([
-            'estado'   => 'en_rendicion',
-            'cargo_id' => $cargo['id'] ?? null,
+        $propias = db_connect()->table('tarjeta_categorias')->where('tarjeta_id', (int) $tarjeta['id'])->get()->getResultArray();
+        $permitida = $propias === [];
+        foreach ($propias as $propia) {
+            if ((int) $propia['categoria_id'] === $categoriaId) {
+                $permitida = true;
+            }
+        }
+        if (! $permitida) {
+            return ['ok' => false, 'errores' => ['Ese gasto no es de esta tarjeta.'], 'aviso' => ''];
+        }
+        $monto = round((float) $fila['monto'], 2);
+        $tope = (float) $tarjeta['monto_aceptado'];
+        if ($tope > 0 && $monto > $tope) {
+            return ['ok' => false, 'errores' => ['Supera el monto aceptado de la tarjeta.'], 'aviso' => ''];
+        }
+        $elegido = $this->fondoParaCargo($empresaId, $titularId, $monto, $this->moneda((string) $fila['moneda']), $fondoId);
+        if (! $elegido['ok']) {
+            return ['ok' => false, 'errores' => $elegido['errores'], 'aviso' => ''];
+        }
+        $fondo = $elegido['fondo'];
+        $motivo = trim((string) $fila['detalle']);
+        $fecha = substr((string) $fila['ocurrido'], 0, 10);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) !== 1) {
+            $fecha = date('Y-m-d');
+        }
+        $db = db_connect();
+        $db->transException(true)->transStart();
+        $rendicion = $this->rendicionAbierta($fondo);
+        if (! $rendicion['ok']) {
+            $db->transRollback();
+
+            return ['ok' => false, 'errores' => $rendicion['errores'], 'aviso' => ''];
+        }
+        $gastoId = (int) model(GastoModel::class)->insert([
+            'empresa_id'        => $empresaId,
+            'usuario_id'        => $titularId,
+            'rendicion_id'      => (int) $rendicion['id'],
+            'categoria_id'      => $categoriaId,
+            'concepto'          => mb_substr($motivo !== '' ? $motivo : 'Movimiento de la tarjeta', 0, 140),
+            'proveedor'         => 'Global66',
+            'fecha'             => $fecha,
+            'monto'             => $monto,
+            'moneda'            => $this->moneda((string) $fila['moneda']),
+            'nota'              => mb_substr('Movimiento ' . (string) $fila['externo_id'], 0, 500),
+            'comprobante'       => '',
+            'estado'            => 'en_rendicion',
+            'sin_comprobante'   => 1,
+            'fiscal_incompleto' => 1,
+            'creado'            => date('Y-m-d H:i:s'),
+        ], true);
+        model(FondoModel::class)->update($fondo['id'], [
+            'saldo' => round((float) $fondo['saldo'] - $monto, 2),
         ]);
-        if (($cargo['estado'] ?? '') === 'observado') {
-            return ['ok' => true, 'errores' => [], 'aviso' => 'El movimiento quedó observado. No calza con la mantención de la tarjeta.'];
+        $db->table('movimientos_medio')->where('id', $movimientoId)->update([
+            'estado'   => 'en_rendicion',
+            'fondo_id' => (int) $fondo['id'],
+            'gasto_id' => $gastoId,
+        ]);
+        $db->transComplete();
+        $gasto = model(GastoModel::class)->find($gastoId);
+        if (is_array($gasto)) {
+            PreAsiento::sincronizar($gasto);
         }
 
         return ['ok' => true, 'errores' => [], 'aviso' => ''];
@@ -198,17 +258,26 @@ class TrazadorMedios
         $detalle = trim((string) ($data['thirdPartyClientName'] ?? 'Abono'));
         $estadoPago = (string) ($data['status'] ?? '');
         $moneda = $this->moneda((string) ($data['originCurrencyCode'] ?? 'CLP'));
+        $track = trim((string) ($data['trackId'] ?? ''));
+        if ($track === '') {
+            $track = trim((string) ($data['transactionId'] ?? ''));
+        }
         $estado = 'trazado';
+        $fondoId = null;
         if (strtoupper($estadoPago) === 'REJECTED') {
             $detalle = 'Abono rechazado';
         } elseif ($tarjeta !== null && $tarjeta['titular_id'] !== null) {
-            $llego = (new CuentaGlobal())->confirmarLlegada(
-                $empresaId,
-                (int) $tarjeta['titular_id'],
-                (float) ($data['originAmount'] ?? 0),
-                $moneda,
-            );
-            $estado = $llego ? 'en_cuenta' : 'sin_nomina';
+            $cuentas = new CuentaGlobal();
+            $titularId = (int) $tarjeta['titular_id'];
+            $monto = (float) ($data['originAmount'] ?? 0);
+            $fondoId = $cuentas->confirmarLlegada($empresaId, $titularId, $monto, $moneda, $track);
+            if ($fondoId === null) {
+                $fondoId = $cuentas->entregarPorTraspaso($empresaId, $titularId, $monto, $moneda, $track);
+            }
+            if ($fondoId === null) {
+                $fondoId = $cuentas->porTrack($empresaId, $titularId, $track);
+            }
+            $estado = $fondoId !== null ? 'en_cuenta' : 'sin_nomina';
         }
         $this->anotar(
             $empresaId,
@@ -222,6 +291,7 @@ class TrazadorMedios
             $detalle === '' ? 'Abono' : $detalle,
             $estado,
             date('Y-m-d H:i:s'),
+            $fondoId,
         );
     }
 
@@ -255,27 +325,72 @@ class TrazadorMedios
             $estado,
             $this->fecha((string) ($payload['createdAt'] ?? '')),
         );
-        $this->adelantar($empresaId, 'global66', $clave);
     }
 
     /**
-     * El egreso de la cuenta del rendidor abre la rendición con el flujo de la tarjeta.
+     * @return array{ok: bool, errores: list<string>, fondo?: array<string, mixed>}
      */
-    private function adelantar(int $empresaId, string $proveedor, string $externoId): void
+    private function fondoParaCargo(int $empresaId, int $usuarioId, float $monto, string $moneda, int $fondoId): array
     {
-        $fila = $this->existe($empresaId, $proveedor, $externoId);
-        if (! is_array($fila) || (string) $fila['estado'] !== 'por_rendir' || (string) $fila['sentido'] !== 'cargo') {
-            return;
+        $candidatos = [];
+        foreach (model(FondoModel::class)->where('empresa_id', $empresaId)->where('usuario_id', $usuarioId)->where('estado', 'abierto')->orderBy('id', 'ASC')->findAll() as $fondo) {
+            if (in_array((string) ($fondo['origen'] ?? ''), ['tarjeta', 'caja'], true) || (int) ($fondo['solicitud_id'] ?? 0) < 1) {
+                continue;
+            }
+            if (strtoupper((string) $fondo['moneda']) !== $moneda || (float) $fondo['saldo'] + 0.009 < $monto) {
+                continue;
+            }
+            $candidatos[] = $fondo;
         }
-        $titular = model(UsuarioModel::class)->find((int) ($fila['usuario_id'] ?? 0));
-        if (! is_array($titular) || (int) $titular['empresa_id'] !== $empresaId) {
-            return;
+        if ($fondoId > 0) {
+            foreach ($candidatos as $fondo) {
+                if ((int) $fondo['id'] === $fondoId) {
+                    return ['ok' => true, 'errores' => [], 'fondo' => $fondo];
+                }
+            }
+
+            return ['ok' => false, 'errores' => ['Elige un fondo abierto con saldo para este cargo.']];
         }
-        $categoria = model(CategoriaModel::class)->where('empresa_id', $empresaId)->orderBy('id', 'ASC')->first();
-        if (! is_array($categoria)) {
-            return;
+        if (count($candidatos) === 1) {
+            return ['ok' => true, 'errores' => [], 'fondo' => $candidatos[0]];
         }
-        $this->rendir($titular, $empresaId, (int) $fila['id'], (int) $categoria['id']);
+        if ($candidatos === []) {
+            return ['ok' => false, 'errores' => ['No hay un fondo abierto de esta persona para este cargo.']];
+        }
+
+        return ['ok' => false, 'errores' => ['Elige el fondo abierto.']];
+    }
+
+    /**
+     * @param array<string, mixed> $fondo
+     *
+     * @return array{ok: bool, errores: list<string>, id?: int}
+     */
+    private function rendicionAbierta(array $fondo): array
+    {
+        $abierta = model(RendicionModel::class)->where('fondo_id', $fondo['id'])->where('estado', 'abierta')->first();
+        if (is_array($abierta)) {
+            return ['ok' => true, 'errores' => [], 'id' => (int) $abierta['id']];
+        }
+        $otra = model(RendicionModel::class)->where('fondo_id', $fondo['id'])->first();
+        if (is_array($otra)) {
+            return ['ok' => false, 'errores' => ['Ese fondo ya está en una rendición cerrada.']];
+        }
+        $id = (int) model(RendicionModel::class)->insert([
+            'empresa_id'       => (int) $fondo['empresa_id'],
+            'usuario_id'       => (int) $fondo['usuario_id'],
+            'titulo'           => mb_substr((string) $fondo['motivo'], 0, 140),
+            'nota'             => '',
+            'estado'           => 'abierta',
+            'creada'           => date('Y-m-d H:i:s'),
+            'enviada'          => null,
+            'origen'           => 'solicitud',
+            'fondo_id'         => (int) $fondo['id'],
+            'monto_por_rendir' => (float) $fondo['monto'],
+            'monto_maximo'     => 0,
+        ], true);
+
+        return ['ok' => true, 'errores' => [], 'id' => $id];
     }
 
     /**
@@ -319,6 +434,7 @@ class TrazadorMedios
         string $detalle,
         string $estado,
         string $ocurrido,
+        ?int $fondoId = null,
     ): void {
         $actual = $this->existe($empresaId, $proveedor, $externoId);
         $datos = [
@@ -330,6 +446,9 @@ class TrazadorMedios
             'detalle'    => mb_substr($detalle, 0, 180),
             'estado'     => $estado,
         ];
+        if ($fondoId !== null) {
+            $datos['fondo_id'] = $fondoId;
+        }
         if ($actual === null) {
             db_connect()->table('movimientos_medio')->insert($datos + [
                 'empresa_id' => $empresaId,

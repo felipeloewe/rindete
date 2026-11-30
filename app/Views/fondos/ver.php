@@ -21,6 +21,9 @@
         <div><dt>Pedida el</dt><dd><?= esc(date('d/m/Y', strtotime((string) $solicitud['creada']))) ?></dd></div>
         <?php if ($fondo !== null) : ?>
             <div><dt>Saldo por rendir</dt><dd><?= esc(\App\Libraries\Montos::formato((float) $fondo['saldo'], (string) $fondo['moneda'])) ?></dd></div>
+            <?php if ((string) ($fondo['track_id'] ?? '') !== '') : ?>
+                <div><dt>Transacción Global66</dt><dd><?= esc((string) $fondo['track_id']) ?></dd></div>
+            <?php endif ?>
         <?php endif ?>
     </dl>
     <?php if ($solicitud['detalle'] !== '') : ?>

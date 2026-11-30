@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Libraries;
 
 use App\Models\FondoModel;
+use App\Models\SolicitudModel;
 use App\Models\TarjetaModel;
 
 /**
  * Una cuenta Global66 por persona que rinde. La empresa tiene varias.
- * El abono confirma que la nómina de esa persona llegó a su cuenta.
+ * El abono de la cuenta secundaria entrega la solicitud aceptada, o confirma
+ * el fondo que ya estaba abierto, y guarda el id de la transacción.
  */
 class CuentaGlobal
 {
@@ -87,9 +89,9 @@ class CuentaGlobal
     }
 
     /**
-     * El abono calza con un fondo que la nómina ya abrió para esta persona.
+     * El abono calza con un fondo abierto de esta persona y deja el id de la transacción.
      */
-    public function confirmarLlegada(int $empresaId, int $usuarioId, float $monto, string $moneda): bool
+    public function confirmarLlegada(int $empresaId, int $usuarioId, float $monto, string $moneda, string $track = ''): ?int
     {
         $moneda = strtoupper(substr(trim($moneda), 0, 3));
         $fondos = model(FondoModel::class)
@@ -100,27 +102,91 @@ class CuentaGlobal
             ->orderBy('id', 'ASC')
             ->findAll();
         foreach ($fondos as $fondo) {
-            $origen = (string) ($fondo['origen'] ?? '');
-            if (in_array($origen, ['tarjeta', 'caja'], true)) {
+            if (! $this->mismoAbono($fondo, $moneda, $monto)) {
                 continue;
             }
-            $solicitudId = (int) ($fondo['solicitud_id'] ?? 0);
-            if ($solicitudId < 1 || strtoupper((string) $fondo['moneda']) !== $moneda) {
-                continue;
+            $cambios = ['en_cuenta' => 1];
+            $track = mb_substr(trim($track), 0, 80);
+            if ($track !== '') {
+                $cambios['track_id'] = $track;
             }
-            if (abs((float) $fondo['monto'] - $monto) >= 0.009) {
-                continue;
-            }
-            $linea = db_connect()->table('nomina_lineas')->where('solicitud_id', $solicitudId)->get()->getRowArray();
-            if (! is_array($linea)) {
-                continue;
-            }
-            model(FondoModel::class)->update($fondo['id'], ['en_cuenta' => 1]);
+            model(FondoModel::class)->update($fondo['id'], $cambios);
 
-            return true;
+            return (int) $fondo['id'];
         }
 
-        return false;
+        return null;
+    }
+
+    /**
+     * El traspaso a la cuenta secundaria entrega la solicitud aceptada del mismo monto.
+     */
+    public function entregarPorTraspaso(int $empresaId, int $usuarioId, float $monto, string $moneda, string $track): ?int
+    {
+        $moneda = strtoupper(substr(trim($moneda), 0, 3));
+        $track = mb_substr(trim($track), 0, 80);
+        foreach (model(SolicitudModel::class)->where('empresa_id', $empresaId)->where('usuario_id', $usuarioId)->where('estado', 'aceptada')->orderBy('id', 'ASC')->findAll() as $solicitud) {
+            if (strtoupper((string) $solicitud['moneda']) !== $moneda || abs((float) $solicitud['monto'] - $monto) >= 0.009) {
+                continue;
+            }
+            $ahora = date('Y-m-d H:i:s');
+            $db = db_connect();
+            $db->transException(true)->transStart();
+            $fondoId = (int) model(FondoModel::class)->insert([
+                'empresa_id'   => $empresaId,
+                'usuario_id'   => $usuarioId,
+                'solicitud_id' => (int) $solicitud['id'],
+                'motivo'       => (string) $solicitud['motivo'],
+                'monto'        => $solicitud['monto'],
+                'saldo'        => $solicitud['monto'],
+                'moneda'       => (string) $solicitud['moneda'],
+                'estado'       => 'abierto',
+                'origen'       => '',
+                'en_cuenta'    => 1,
+                'track_id'     => $track,
+                'creado'       => $ahora,
+            ], true);
+            model(SolicitudModel::class)->update($solicitud['id'], [
+                'estado'    => 'entregada',
+                'entregada' => $ahora,
+            ]);
+            $db->transComplete();
+
+            return $fondoId;
+        }
+
+        return null;
+    }
+
+    public function porTrack(int $empresaId, int $usuarioId, string $track): ?int
+    {
+        $track = mb_substr(trim($track), 0, 80);
+        if ($track === '') {
+            return null;
+        }
+        $fondo = model(FondoModel::class)
+            ->where('empresa_id', $empresaId)
+            ->where('usuario_id', $usuarioId)
+            ->where('track_id', $track)
+            ->first();
+
+        return is_array($fondo) ? (int) $fondo['id'] : null;
+    }
+
+    /**
+     * @param array<string, mixed> $fondo
+     */
+    private function mismoAbono(array $fondo, string $moneda, float $monto): bool
+    {
+        $origen = (string) ($fondo['origen'] ?? '');
+        if (in_array($origen, ['tarjeta', 'caja'], true)) {
+            return false;
+        }
+        if ((int) ($fondo['solicitud_id'] ?? 0) < 1 || strtoupper((string) $fondo['moneda']) !== $moneda) {
+            return false;
+        }
+
+        return abs((float) $fondo['monto'] - $monto) < 0.009;
     }
 
     /**
