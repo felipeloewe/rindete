@@ -130,6 +130,7 @@ final class FondosTest extends CIUnitTestCase
         $pagina->assertSee('Pedir fondo');
         $pagina->assertSee('Crear fondo');
         $pagina->assertSee('Mis fondos');
+        $pagina->assertSee('Fondos autorizados');
         $pagina->assertSee('Nómina');
 
         $seguridad = service('security');
@@ -348,6 +349,11 @@ final class FondosTest extends CIUnitTestCase
         ])->assertRedirect();
         $this->assertSame('entregada', model(SolicitudModel::class)->find($fuera['solicitud']['id'])['estado']);
         $this->assertSame('mano', model(FondoModel::class)->where('solicitud_id', $fuera['solicitud']['id'])->first()['medio']);
+
+        $control = $this->withSession(['usuario_id' => $ana['id']])->get('fondos');
+        $control->assertSee('Fondos autorizados');
+        $control->assertSee('Mano (caja chica)');
+        $control->assertDontSee('>Por rendir<');
 
         $vista = $this->withSession(['usuario_id' => $luis['id']])->get('fondos');
         $vista->assertSee('Efectivo');

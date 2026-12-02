@@ -6,7 +6,7 @@
 <header class="pagina">
     <div>
         <h1>Fondos</h1>
-        <p><?= $tesoreria && $puedeRendir ? 'Con el doble rol se abren las dos alternativas: pides tu fondo y creas, apruebas y entregas los de la empresa.' : ($tesoreria ? 'Las solicitudes de toda la empresa: quién acepta, qué falta entregar y cuánto queda por rendir.' : 'Pide el dinero por rendir y sigue su aceptación.') ?></p>
+        <p><?= $tesoreria && $puedeRendir ? 'Mis fondos es el dinero que recibes y rindes. Fondos autorizados es el que apruebas y entregas a otras personas.' : ($tesoreria ? 'Fondos que autorizas: aceptados, entregados y a dónde se entregaron.' : 'Pide el dinero y sigue el saldo de cada modalidad.') ?></p>
     </div>
     <div class="lado">
         <?php if ($tesoreria) : ?>
@@ -28,6 +28,158 @@
 <?php if ($tesoreria) : ?>
     <?= view('fondos/pedido', ['dialogo' => 'crear-fondo', 'titulo' => 'Crear fondo', 'paraOtro' => true, 'personas' => $personas, 'categorias' => $categorias, 'moneda' => $moneda, 'maximo' => $maximo]) ?>
 <?php endif ?>
+<?php
+    $yo = (int) ($entrega['id'] ?? 0);
+    $mias = array_values(array_filter(
+        $solicitudes,
+        static fn (array $item): bool => (int) $item['usuario_id'] === $yo,
+    ));
+    $entregados = array_values(array_filter(
+        $solicitudes,
+        static function (array $item) use ($yo, $puedeRendir): bool {
+            if ((string) $item['estado'] !== 'entregada') {
+                return false;
+            }
+
+            return ! $puedeRendir || (int) $item['usuario_id'] !== $yo;
+        },
+    ));
+    $etiquetaMedio = static function (array $item): string {
+        $medio = (string) ($item['medio'] ?? '');
+        if ($medio === '') {
+            $medio = 'banco';
+        }
+
+        return \App\Libraries\EntregaFondos::MODOS[$medio] ?? 'Sin modalidad';
+    };
+?>
+<?php if ($puedeRendir) : ?>
+    <?php
+        $exclusivaVista = \App\Libraries\EntregaFondos::exclusiva($entrega);
+        $modoVista = \App\Libraries\EntregaFondos::modo($entrega);
+        $propios = array_values(array_filter(
+            $fondos,
+            static fn (array $fondo): bool => (int) $fondo['usuario_id'] === $yo,
+        ));
+        $visibles = [];
+        foreach ($propios as $fondo) {
+            $medioFondo = (string) ($fondo['medio'] ?? '');
+            if ($medioFondo === '') {
+                $medioFondo = 'banco';
+            }
+            if ($medioFondo === 'global' && (int) ($fondo['en_cuenta'] ?? 0) !== 1) {
+                continue;
+            }
+            if ($medioFondo === $bolsillo) {
+                $visibles[] = $fondo;
+            }
+        }
+        $nombreBolsillo = $bolsillo === 'global' ? 'TD Global' : ($bolsillo === 'mano' ? 'Efectivo' : 'Mi banco');
+    ?>
+    <header class="corte">
+        <h2>Mis fondos</h2>
+        <p>El dinero que recibes y rindes, según de dónde salió.</p>
+    </header>
+    <nav class="pestanas" aria-label="Origen del dinero">
+        <?php foreach (\App\Libraries\EntregaFondos::MODOS as $clave => $texto) : ?>
+            <?php $apagada = $exclusivaVista && $modoVista !== $clave; ?>
+            <?php $nombre = $clave === 'banco' ? 'Mi banco' : ($clave === 'mano' ? 'Efectivo' : 'TD Global'); ?>
+            <?php if ($apagada) : ?>
+                <span class="pestana pestana-off" aria-disabled="true"><?= esc($nombre) ?></span>
+            <?php else : ?>
+                <a class="pestana<?= $bolsillo === $clave ? ' activa' : '' ?>" href="<?= base_url('fondos?bolsillo=' . $clave) ?>"><?= esc($nombre) ?></a>
+            <?php endif ?>
+        <?php endforeach ?>
+    </nav>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2><?= esc($nombreBolsillo) ?></h2>
+            <span>Saldo por rendir en esta modalidad.</span>
+        </div>
+        <?php if ($visibles === []) : ?>
+            <p>No hay saldo en esta modalidad.</p>
+        <?php else : ?>
+            <table class="tabla">
+                <thead><tr><th>Fondo</th><th>Saldo</th></tr></thead>
+                <tbody>
+                    <?php foreach ($visibles as $fondo) : ?>
+                        <tr>
+                            <td><a href="<?= base_url('fondos/' . $fondo['solicitud_id']) ?>"><?= esc($fondo['motivo']) ?></a></td>
+                            <td><?= esc(\App\Libraries\Montos::formato((float) $fondo['saldo'], (string) $fondo['moneda'])) ?></td>
+                        </tr>
+                    <?php endforeach ?>
+                </tbody>
+            </table>
+        <?php endif ?>
+    </section>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Mis solicitudes</h2>
+            <span>Las que pediste.</span>
+        </div>
+        <?php if ($mias === []) : ?>
+            <p>Todavía no pides un fondo.</p>
+        <?php else : ?>
+            <table class="tabla">
+                <thead><tr><th>Solicitud</th><th>Monto</th><th>Estado</th></tr></thead>
+                <tbody>
+                    <?php foreach ($mias as $item) : ?>
+                        <tr>
+                            <td>
+                                <a href="<?= base_url('fondos/' . $item['id']) ?>"><?= esc($item['motivo']) ?></a>
+                                <small><?= esc(date('d/m/Y', strtotime((string) $item['creada']))) ?></small>
+                            </td>
+                            <td><?= esc(\App\Libraries\Montos::formato((float) $item['monto'], (string) $item['moneda'])) ?></td>
+                            <td>
+                                <span class="<?= esc(\App\Libraries\Estados::claseSolicitud((string) $item['estado']), 'attr') ?>"><?= esc(\App\Libraries\Estados::solicitud((string) $item['estado'])) ?></span>
+                                <?php if (in_array((string) $item['estado'], ['aceptada', 'en_aprobacion'], true)) : ?>
+                                    <span class="chip">No entregada</span>
+                                <?php endif ?>
+                                <?php if (! empty($enCuenta[(int) $item['id']])) : ?>
+                                    <span class="check-verde" title="La API confirmó el abono">✓</span>
+                                <?php endif ?>
+                            </td>
+                        </tr>
+                    <?php endforeach ?>
+                </tbody>
+            </table>
+        <?php endif ?>
+    </section>
+<?php endif ?>
+<?php if (! $tesoreria && $enTurno !== []) : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Esperan tu aceptación</h2>
+            <span>Te toca decidir en el flujo.</span>
+        </div>
+        <table class="tabla">
+            <thead><tr><th>Solicitud</th><th>Monto</th><th>Decisión</th></tr></thead>
+            <tbody>
+                <?php foreach ($enTurno as $item) : ?>
+                    <tr>
+                        <td>
+                            <a href="<?= base_url('fondos/' . $item['id']) ?>"><?= esc($item['motivo']) ?></a>
+                            <small><?= esc($nombres[(int) $item['usuario_id']] ?? '') ?> · <?= esc(date('d/m/Y', strtotime((string) $item['creada']))) ?></small>
+                        </td>
+                        <td><?= esc(\App\Libraries\Montos::formato((float) $item['monto'], (string) $item['moneda'])) ?></td>
+                        <td>
+                            <form class="plano" method="post" action="<?= base_url('fondos/' . $item['id'] . '/aceptar') ?>">
+                                <?= csrf_field() ?>
+                                <button class="boton" type="submit">Aceptar</button>
+                                <a class="boton claro" href="<?= base_url('fondos/' . $item['id']) ?>">Revisar o rechazar</a>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach ?>
+            </tbody>
+        </table>
+    </section>
+<?php endif ?>
+<?php if ($tesoreria) : ?>
+    <header class="corte">
+        <h2>Fondos autorizados</h2>
+        <p>Aceptados, entregados y a dónde se entregaron. El saldo por rendir de cada persona queda en su propia cuenta.</p>
+    </header>
 <?php if ($enAprobacion !== []) : ?>
     <section class="caja caja-admin">
         <div class="caja-cabeza">
@@ -87,129 +239,48 @@
         </table>
     </section>
 <?php endif ?>
-<?php if ($porEntregar !== []) : ?>
+<?php
+    $porEntregarOtros = array_values(array_filter(
+        $porEntregar,
+        static fn (array $item): bool => ! $puedeRendir || (int) $item['usuario_id'] !== $yo,
+    ));
+?>
+<?php if ($porEntregarOtros !== []) : ?>
     <section class="caja caja-admin">
         <div class="caja-cabeza">
-            <h2>Por entregar</h2>
-            <span>Aceptadas, esperan el dinero. Tesorería las entrega.</span>
+            <h2>Aceptados, sin entregar</h2>
+            <span>Esperan que elijas la modalidad.</span>
         </div>
         <table class="tabla">
-            <thead><tr><th>Solicitud</th><th>Monto</th><th>Estado</th></tr></thead>
+            <thead><tr><th>Solicitud</th><th>Monto</th><th>Entrega prevista</th></tr></thead>
             <tbody>
-                <?php foreach ($porEntregar as $item) : ?>
+                <?php foreach ($porEntregarOtros as $item) : ?>
                     <tr>
                         <td>
                             <a href="<?= base_url('fondos/' . $item['id']) ?>"><?= esc($item['motivo']) ?></a>
                             <small><?= esc($nombres[(int) $item['usuario_id']] ?? '') ?> · <?= esc(date('d/m/Y', strtotime((string) $item['creada']))) ?></small>
                         </td>
                         <td><?= esc(\App\Libraries\Montos::formato((float) $item['monto'], (string) $item['moneda'])) ?></td>
-                        <td>
-                            <span class="<?= esc(\App\Libraries\Estados::claseSolicitud((string) $item['estado']), 'attr') ?>"><?= esc(\App\Libraries\Estados::solicitud((string) $item['estado'])) ?></span>
-                            <span class="chip">No entregada</span>
-                        </td>
+                        <td><?= esc((string) ($item['medio'] ?? '') === '' ? 'Sin elegir' : $etiquetaMedio($item)) ?></td>
                     </tr>
                 <?php endforeach ?>
             </tbody>
         </table>
-        <p class="nota-caja"><a class="boton" href="<?= base_url('fondos/nomina') ?>">Armar la nómina</a> Paga a todas las personas juntas y deja cada fondo por rendir.</p>
+        <p class="nota-caja"><a class="boton" href="<?= base_url('fondos/nomina') ?>">Armar la nómina</a> Entrega juntas las que quedaron en nómina bancaria.</p>
     </section>
 <?php endif ?>
-<?php if ($puedeRendir) : ?>
-    <?php
-        $exclusivaVista = \App\Libraries\EntregaFondos::exclusiva($entrega);
-        $modoVista = \App\Libraries\EntregaFondos::modo($entrega);
-        $propios = array_values(array_filter(
-            $fondos,
-            static fn (array $fondo): bool => (int) $fondo['usuario_id'] === (int) ($entrega['id'] ?? 0),
-        ));
-        $visibles = [];
-        foreach ($propios as $fondo) {
-            $medioFondo = (string) ($fondo['medio'] ?? '');
-            if ($medioFondo === '') {
-                $medioFondo = 'banco';
-            }
-            if ($medioFondo === 'global' && (int) ($fondo['en_cuenta'] ?? 0) !== 1) {
-                continue;
-            }
-            if ($medioFondo === $bolsillo) {
-                $visibles[] = $fondo;
-            }
-        }
-    ?>
-    <nav class="pestanas" aria-label="Origen del dinero">
-        <?php foreach (\App\Libraries\EntregaFondos::MODOS as $clave => $texto) : ?>
-            <?php $apagada = $exclusivaVista && $modoVista !== $clave; ?>
-            <?php if ($apagada) : ?>
-                <span class="pestana pestana-off" aria-disabled="true"><?= esc($texto === 'Nómina bancaria' ? 'Mi banco' : ($texto === 'Mano (caja chica)' ? 'Efectivo' : 'TD Global')) ?></span>
-            <?php else : ?>
-                <a class="pestana<?= $bolsillo === $clave ? ' activa' : '' ?>" href="<?= base_url('fondos?bolsillo=' . $clave) ?>"><?= esc($texto === 'Nómina bancaria' ? 'Mi banco' : ($texto === 'Mano (caja chica)' ? 'Efectivo' : 'TD Global')) ?></a>
-            <?php endif ?>
-        <?php endforeach ?>
-    </nav>
-    <section class="caja">
-        <div class="caja-cabeza">
-            <h2><?= $tesoreria ? 'Mis fondos' : esc($bolsillo === 'global' ? 'TD Global' : ($bolsillo === 'mano' ? 'Efectivo' : 'Mi banco')) ?></h2>
-            <span><?= $tesoreria ? 'Tu saldo, aparte del control de la empresa.' : 'Fondos entregados en esta modalidad.' ?></span>
-        </div>
-        <?php if ($visibles === []) : ?>
-            <p>No hay saldo en esta modalidad.</p>
-        <?php else : ?>
-            <table class="tabla">
-                <thead><tr><th>Fondo</th><th>Saldo</th></tr></thead>
-                <tbody>
-                    <?php foreach ($visibles as $fondo) : ?>
-                        <tr>
-                            <td><a href="<?= base_url('fondos/' . $fondo['solicitud_id']) ?>"><?= esc($fondo['motivo']) ?></a></td>
-                            <td><?= esc(\App\Libraries\Montos::formato((float) $fondo['saldo'], (string) $fondo['moneda'])) ?></td>
-                        </tr>
-                    <?php endforeach ?>
-                </tbody>
-            </table>
-        <?php endif ?>
-    </section>
-<?php endif ?>
-<?php if ($tesoreria && $fondos !== []) : ?>
-    <section class="caja">
-        <div class="caja-cabeza">
-            <h2>Por rendir</h2>
-            <span>Fondos entregados con su saldo.</span>
-        </div>
-        <table class="tabla">
-            <thead><tr><th>Fondo</th><th>Saldo</th><th>Estado</th></tr></thead>
-            <tbody>
-                <?php foreach ($fondos as $fondo) : ?>
-                    <tr>
-                        <td>
-                            <a href="<?= base_url('fondos/' . $fondo['solicitud_id']) ?>"><?= esc($fondo['motivo']) ?></a>
-                            <?php if ($tesoreria) : ?>
-                                <small><?= esc($nombres[(int) $fondo['usuario_id']] ?? '') ?></small>
-                            <?php endif ?>
-                        </td>
-                        <td><?= esc(\App\Libraries\Montos::formato((float) $fondo['saldo'], (string) $fondo['moneda'])) ?></td>
-                        <td>
-                            <span class="chip chip-legalizado">Abierto</span>
-                            <?php if ((string) ($fondo['medio'] ?? '') === 'global' && (int) ($fondo['en_cuenta'] ?? 0) === 1) : ?>
-                                <span class="check-verde" title="La API confirmó el abono">✓</span>
-                            <?php endif ?>
-                        </td>
-                    </tr>
-                <?php endforeach ?>
-            </tbody>
-        </table>
-    </section>
-<?php endif ?>
-<section class="caja">
+<section class="caja caja-admin">
     <div class="caja-cabeza">
-        <h2><?= $tesoreria ? 'Solicitudes' : 'Mis solicitudes' ?></h2>
-        <span><?= $tesoreria ? 'De toda la empresa, de la más nueva a la más antigua.' : 'Las que pediste y las que esperan tu aceptación.' ?></span>
+        <h2>Entregados</h2>
+        <span>A dónde se entregó cada fondo autorizado.</span>
     </div>
-    <?php if ($solicitudes === []) : ?>
-        <p>Todavía no hay solicitudes de fondo.</p>
+    <?php if ($entregados === []) : ?>
+        <p>Todavía no hay fondos entregados a otras personas.</p>
     <?php else : ?>
         <table class="tabla">
-            <thead><tr><th>Solicitud</th><th>Monto</th><th>Estado</th></tr></thead>
+            <thead><tr><th>Solicitud</th><th>Monto</th><th>Entrega</th></tr></thead>
             <tbody>
-                <?php foreach ($solicitudes as $item) : ?>
+                <?php foreach ($entregados as $item) : ?>
                     <tr>
                         <td>
                             <a href="<?= base_url('fondos/' . $item['id']) ?>"><?= esc($item['motivo']) ?></a>
@@ -217,10 +288,7 @@
                         </td>
                         <td><?= esc(\App\Libraries\Montos::formato((float) $item['monto'], (string) $item['moneda'])) ?></td>
                         <td>
-                            <span class="<?= esc(\App\Libraries\Estados::claseSolicitud((string) $item['estado']), 'attr') ?>"><?= esc(\App\Libraries\Estados::solicitud((string) $item['estado'])) ?></span>
-                            <?php if (in_array((string) $item['estado'], ['aceptada', 'en_aprobacion'], true)) : ?>
-                                <span class="chip">No entregada</span>
-                            <?php endif ?>
+                            <?= esc($etiquetaMedio($item)) ?>
                             <?php if (! empty($enCuenta[(int) $item['id']])) : ?>
                                 <span class="check-verde" title="La API confirmó el abono">✓</span>
                             <?php endif ?>
@@ -231,4 +299,5 @@
         </table>
     <?php endif ?>
 </section>
+<?php endif ?>
 <?= $this->endSection() ?>

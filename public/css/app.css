@@ -497,6 +497,9 @@ dialog.popup ul { margin: 0 0 1rem; padding-left: 1.15rem; }
 
 dialog.popup.popup-ancho { max-width: 36rem; }
 
+.corte { margin: 1.5rem 0 0.8rem; }
+.corte h2 { margin: 0; }
+.corte p { margin: 0.25rem 0 0; }
 .pestanas { display: flex; gap: 0.45rem; margin: 0 0 1rem; }
 .pestana {
     display: inline-block;
