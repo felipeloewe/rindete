@@ -101,16 +101,85 @@ class CuentaGlobal
         if (! $conexion->validada($medio)) {
             return ['ok' => false, 'errores' => ['Primero valida la API de Global66 en Integraciones.']];
         }
-        $token = $conexion->tokenConsulta(is_array($medio) ? $medio : []);
-        if ($token === '') {
-            return ['ok' => false, 'errores' => ['Primero valida la API de Global66 en Integraciones.']];
-        }
-        $consulta = service('global66')->consultar($token, $billetera);
+        $consulta = $this->movimientos($empresaId, $billetera);
         if (! $consulta['ok']) {
-            return ['ok' => false, 'errores' => ['Global66 no reconoce esa billetera.']];
+            return ['ok' => false, 'errores' => $consulta['errores']];
         }
 
         return ['ok' => true, 'errores' => []];
+    }
+
+    /**
+     * Pide los movimientos de una billetera. Si el token venció, pide otro y reintenta una vez.
+     *
+     * @return array{ok: bool, errores: list<string>, movements: list<array<string, mixed>>}
+     */
+    public function movimientos(int $empresaId, string $billetera): array
+    {
+        $conexion = new MediosConexion();
+        $medio = $conexion->de($empresaId, 'global66');
+        if (! $conexion->validada($medio) || ! is_array($medio)) {
+            return ['ok' => false, 'errores' => ['Primero valida la API de Global66 en Integraciones.'], 'movements' => []];
+        }
+        $consulta = service('global66')->consultar($conexion->tokenConsulta($medio), $billetera);
+        if (! $consulta['ok'] && (int) ($consulta['codigo'] ?? 0) === 401) {
+            $nuevo = service('global66')->probar((string) ($medio['client_id'] ?? ''), $conexion->clientSecret($medio));
+            if (! $nuevo['ok']) {
+                return ['ok' => false, 'errores' => $nuevo['errores'], 'movements' => []];
+            }
+            $conexion->guardarConsulta((int) $medio['id'], $nuevo['token']);
+            $consulta = service('global66')->consultar($nuevo['token'], $billetera);
+        }
+        if (! $consulta['ok']) {
+            return ['ok' => false, 'errores' => $consulta['errores'], 'movements' => []];
+        }
+
+        return ['ok' => true, 'errores' => [], 'movements' => $consulta['movements']];
+    }
+
+    /**
+     * Dice qué pidió la consulta y por qué ningún abono calzó.
+     *
+     * @param list<array<string, mixed>> $movimientos
+     */
+    public function explicarConsulta(string $billetera, float $monto, string $moneda, array $movimientos): string
+    {
+        $esperado = Montos::formato($monto, $moneda);
+        $vistos = [];
+        foreach ($movimientos as $movimiento) {
+            if (! is_array($movimiento) || ! $this->pareceAbono($movimiento)) {
+                continue;
+            }
+            $fecha = (string) ($movimiento['date'] ?? '');
+            $fecha = strlen($fecha) >= 10 ? substr($fecha, 0, 10) . ' ' : '';
+            $codigo = strtoupper(substr(trim((string) ($movimiento['currencyCode'] ?? '')), 0, 3));
+            $estado = strtoupper(trim((string) ($movimiento['status'] ?? '')));
+            $vistos[] = trim($fecha . Montos::formato(abs((float) ($movimiento['amount'] ?? 0)), $codigo !== '' ? $codigo : $moneda) . ($estado !== '' ? ' ' . $estado : ''));
+            if (count($vistos) === 4) {
+                break;
+            }
+        }
+        $texto = 'Consulté la billetera ' . $billetera . '. Tiene que ser un abono pagado de ' . $esperado . '. La fecha no se compara.';
+        if ($vistos === []) {
+            return $texto . ' Global66 no trajo abonos en las primeras páginas.';
+        }
+
+        return $texto . ' Los abonos que trajo: ' . implode('; ', $vistos) . '.';
+    }
+
+    /**
+     * @param array<string, mixed> $movimiento
+     */
+    private function pareceAbono(array $movimiento): bool
+    {
+        $tipo = strtoupper((string) ($movimiento['type'] ?? ''));
+        $clase = strtoupper((string) ($movimiento['typeMovement'] ?? ''));
+        $categoria = strtoupper((string) ($movimiento['category'] ?? ''));
+        if ($clase !== 'DEPOSIT' && $categoria !== 'PAY_IN') {
+            return false;
+        }
+
+        return ! str_contains($tipo, 'FEE') && $tipo !== 'GMF_FEE' && $tipo !== 'EXCHANGE';
     }
 
     public function estaValidada(int $empresaId, int $usuarioId): bool

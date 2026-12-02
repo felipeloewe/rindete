@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\ConexionErp;
+use App\Libraries\CuentaGlobal;
 use App\Libraries\GastoServicio;
 use App\Libraries\MediosConexion;
 use App\Libraries\Modulos;
@@ -554,15 +555,7 @@ class Parametros extends BaseController
         if ($tarjeta === null || (string) $tarjeta['emisor'] !== 'global66' || (string) $tarjeta['billetera'] === '') {
             return redirect()->to('/parametros/tarjetas')->with('error', 'Esa tarjeta no tiene una billetera Global66.');
         }
-        $medio = (new MediosConexion())->de((int) $empresa['id'], 'global66');
-        if ($medio === null) {
-            return redirect()->to('/parametros/tarjetas')->with('error', 'Primero guarda la conexión de Global66.');
-        }
-        $token = (new MediosConexion())->tokenConsulta($medio);
-        if ($token === '') {
-            return redirect()->to('/parametros/tarjetas')->with('error', 'Pega el token de consulta de Global66 para traer los movimientos de la cuenta.');
-        }
-        $consulta = service('global66')->consultar($token, (string) $tarjeta['billetera']);
+        $consulta = (new CuentaGlobal())->movimientos((int) $empresa['id'], (string) $tarjeta['billetera']);
         if (! $consulta['ok']) {
             return redirect()->to('/parametros/tarjetas')->with('error', $consulta['errores'][0]);
         }

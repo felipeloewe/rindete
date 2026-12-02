@@ -62,16 +62,21 @@ class Global66Cuenta
     }
 
     /**
-     * @return array{ok: bool, errores: list<string>, movements: list<array<string, mixed>>, totalPages: int}
+     * @return array{ok: bool, errores: list<string>, movements: list<array<string, mixed>>, totalPages: int, codigo: int}
      */
     public function consultar(string $token, string $billetera): array
     {
         $token = trim($token);
-        if ($token === '' || preg_match('/^\d+$/', $billetera) !== 1) {
-            return ['ok' => false, 'errores' => ['Global66 no entregó los movimientos de la cuenta.'], 'movements' => [], 'totalPages' => 0];
+        $billetera = trim($billetera);
+        if ($token === '') {
+            return ['ok' => false, 'errores' => ['Falta el token de consulta de Global66.'], 'movements' => [], 'totalPages' => 0, 'codigo' => 401];
+        }
+        if (preg_match('/^\d+$/', $billetera) !== 1) {
+            return ['ok' => false, 'errores' => ['La billetera tiene que ser el accountId numérico de Global66.'], 'movements' => [], 'totalPages' => 0, 'codigo' => 400];
         }
         $todos = [];
         $paginas = 1;
+        $codigo = 200;
         for ($pagina = 1; $pagina <= 3 && $pagina <= $paginas; $pagina++) {
             $respuesta = $this->pagina($token, $billetera, $pagina);
             if (! $respuesta['ok']) {
@@ -79,20 +84,31 @@ class Global66Cuenta
             }
             $todos = array_merge($todos, $respuesta['movements']);
             $paginas = $respuesta['totalPages'];
+            $codigo = $respuesta['codigo'];
         }
 
-        return ['ok' => true, 'errores' => [], 'movements' => $todos, 'totalPages' => $paginas];
+        return ['ok' => true, 'errores' => [], 'movements' => $todos, 'totalPages' => $paginas, 'codigo' => $codigo];
     }
 
     /**
-     * @return array{ok: bool, errores: list<string>, movements: list<array<string, mixed>>, totalPages: int}
+     * @return array{ok: bool, errores: list<string>, movements: list<array<string, mixed>>, totalPages: int, codigo: int}
      */
     private function pagina(string $token, string $billetera, int $pagina): array
     {
         $respuesta = $this->enviar('GET', '/b2b/movements/' . rawurlencode($billetera) . '?page=' . $pagina, null, $token);
         $json = $respuesta['json'];
-        if ($respuesta['codigo'] < 200 || $respuesta['codigo'] >= 300 || ! is_array($json)) {
-            return ['ok' => false, 'errores' => ['Global66 no entregó los movimientos de la cuenta.'], 'movements' => [], 'totalPages' => 0];
+        $codigo = (int) $respuesta['codigo'];
+        if ($codigo === 401) {
+            return ['ok' => false, 'errores' => ['Global66 rechazó el token.'], 'movements' => [], 'totalPages' => 0, 'codigo' => 401];
+        }
+        if ($codigo === 403) {
+            return ['ok' => false, 'errores' => ['Global66 rechazó la IP de salida. Revísala en la credencial.'], 'movements' => [], 'totalPages' => 0, 'codigo' => 403];
+        }
+        if ($codigo === 404) {
+            return ['ok' => false, 'errores' => ['Global66 no encontró la billetera ' . $billetera . '. Tiene que ser el walletId de las cuentas de la empresa.'], 'movements' => [], 'totalPages' => 0, 'codigo' => 404];
+        }
+        if ($codigo < 200 || $codigo >= 300 || ! is_array($json)) {
+            return ['ok' => false, 'errores' => ['Global66 no entregó los movimientos de la cuenta.'], 'movements' => [], 'totalPages' => 0, 'codigo' => $codigo];
         }
         $movements = [];
         foreach ($json['movements'] ?? [] as $fila) {
@@ -106,6 +122,7 @@ class Global66Cuenta
             'errores'    => [],
             'movements'  => $movements,
             'totalPages' => max(1, (int) ($json['totalPages'] ?? 1)),
+            'codigo'     => $codigo,
         ];
     }
 

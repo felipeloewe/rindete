@@ -184,7 +184,7 @@ final class MediosTarjetaTest extends CIUnitTestCase
         $sinToken = $this->withBodyFormat('')->withSession(['usuario_id' => $ana['id']])->post('parametros/tarjetas/' . $tarjeta['id'] . '/sincronizar', [
             $seguridad->getTokenName() => $seguridad->getHash(),
         ]);
-        $sinToken->assertSessionHas('error', 'Pega el token de consulta de Global66 para traer los movimientos de la cuenta.');
+        $sinToken->assertSessionHas('error', 'Primero valida la API de Global66 en Integraciones.');
     }
 
     public function testElMantenedorGuardaElClientSecretSinMostrarlo(): void

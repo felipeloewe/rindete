@@ -420,7 +420,7 @@ final class CuentaGlobalTest extends CIUnitTestCase
             'global_billetera' => '999',
             $seguridad->getTokenName() => $seguridad->getHash(),
         ]);
-        $ajena->assertSessionHas('errores', ['Global66 no reconoce esa billetera.']);
+        $ajena->assertSessionHas('errores', ['Global66 no encontró la billetera 999. Tiene que ser el walletId de las cuentas de la empresa.']);
         $this->assertSame(0, model(TarjetaModel::class)->where('emisor', 'global66')->countAllResults());
 
         $seguridad = service('security');
@@ -501,7 +501,7 @@ final class CuentaGlobalTest extends CIUnitTestCase
         $seguridad = service('security');
         $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/ratificar', [
             $seguridad->getTokenName() => $seguridad->getHash(),
-        ])->assertSessionHas('ok', 'Entrega ratificada por TD Global. El abono todavía no aparece. Consulta la billetera de nuevo desde esta solicitud.');
+        ])->assertSessionHas('ok', 'Entrega ratificada por TD Global. Consulté la billetera 111. Tiene que ser un abono pagado de CLP 15.000. La fecha no se compara. Global66 no trajo abonos en las primeras páginas.');
         $fondo = model(FondoModel::class)->where('solicitud_id', $pedido['solicitud']['id'])->first();
         $this->assertSame(0, (int) $fondo['en_cuenta']);
 
@@ -514,7 +514,7 @@ final class CuentaGlobalTest extends CIUnitTestCase
         $seguridad = service('security');
         $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/consultar', [
             $seguridad->getTokenName() => $seguridad->getHash(),
-        ])->assertSessionHas('ok', 'La API respondió. El abono de ese monto todavía no está en la billetera.');
+        ])->assertSessionHas('ok', 'Consulté la billetera 111. Tiene que ser un abono pagado de CLP 15.000. La fecha no se compara. Global66 no trajo abonos en las primeras páginas.');
         $this->assertSame(0, (int) model(FondoModel::class)->find($fondo['id'])['en_cuenta']);
 
         \Config\Services::injectMock('global66', new Global66Cuenta(static function (string $metodo, string $ruta, ?string $cuerpo, ?string $token): array {
@@ -532,7 +532,36 @@ final class CuentaGlobalTest extends CIUnitTestCase
         $fallo->assertSessionHas('errores', ['Global66 no entregó los movimientos de la cuenta.']);
         $this->assertSame(0, (int) model(FondoModel::class)->find($fondo['id'])['en_cuenta']);
 
-        $this->apiConMovimiento((int) $ana['id']);
+        \Config\Services::injectMock('global66', new Global66Cuenta(static function (string $metodo, string $ruta, ?string $cuerpo, ?string $token): array {
+            unset($metodo, $cuerpo);
+            if ($ruta === '/b2b/auth') {
+                return ['codigo' => 200, 'json' => ['token' => 'tok-nuevo']];
+            }
+            if ($ruta === '/b2b/accounts') {
+                return ['codigo' => 200, 'json' => ['accounts' => [['walletId' => 164926, 'currency' => 'CLP']]]];
+            }
+            if (str_starts_with($ruta, '/b2b/movements/')) {
+                if ($token !== 'tok-nuevo') {
+                    return ['codigo' => 401, 'json' => ['message' => 'Unauthorized']];
+                }
+
+                return ['codigo' => 200, 'json' => [
+                    'movements'  => [[
+                        'id'           => 34567687,
+                        'trackId'      => 'TRK-API',
+                        'amount'       => 15000,
+                        'status'       => 'PAID',
+                        'type'         => 'PAY_IN',
+                        'typeMovement' => 'DEPOSIT',
+                        'currencyCode' => 'CLP',
+                        'date'         => date('c'),
+                    ]],
+                    'totalPages' => 1,
+                ]];
+            }
+
+            return ['codigo' => 404, 'json' => null];
+        }));
         $seguridad = service('security');
         $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/consultar', [
             $seguridad->getTokenName() => $seguridad->getHash(),
@@ -540,6 +569,8 @@ final class CuentaGlobalTest extends CIUnitTestCase
         $fondo = model(FondoModel::class)->find($fondo['id']);
         $this->assertSame(1, (int) $fondo['en_cuenta']);
         $this->assertSame('TRK-API', (string) $fondo['track_id']);
+        $medio = model(MedioModel::class)->where('proveedor', 'global66')->where('empresa_id', $ana['empresa_id'])->first();
+        $this->assertSame('tok-nuevo', (new \App\Libraries\MediosConexion())->tokenConsulta($medio));
         $confirmada = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/' . $pedido['solicitud']['id']);
         $confirmada->assertSee('✓');
         $confirmada->assertDontSee('Consultar billetera');
