@@ -227,18 +227,21 @@ class Fondos extends BaseController
         if ($medio === null) {
             return redirect()->to($vuelta)->with('error', 'Primero guarda la conexión de Global66.');
         }
-        $billeteras = [];
+        $pedidos = [];
+        $vistas = [];
         foreach ($nomina['lineas'] as $linea) {
             $billetera = trim((string) ($linea['billetera'] ?? ''));
-            if ($billetera !== '') {
-                $billeteras[$billetera] = $billetera;
+            if ($billetera === '' || isset($vistas[$billetera])) {
+                continue;
             }
+            $vistas[$billetera] = true;
+            $pedidos[] = [$billetera, $this->periodoBilletera($nomina['lineas'], $billetera)];
         }
         $porBilletera = [];
         $trazador = new TrazadorMedios();
         $cuentas = new CuentaGlobal();
-        foreach ($billeteras as $billetera) {
-            $consulta = $cuentas->movimientos((int) $empresa['id'], $billetera);
+        foreach ($pedidos as [$billetera, $periodo]) {
+            $consulta = $cuentas->movimientos((int) $empresa['id'], $billetera, $periodo[0], $periodo[1]);
             if (! $consulta['ok']) {
                 return redirect()->to($vuelta)->with('error', $consulta['errores'][0]);
             }
@@ -419,7 +422,8 @@ class Fondos extends BaseController
             return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
         }
         if ($medio === 'global') {
-            $consulta = $this->confirmarGlobal($empresa, (int) $solicitud['usuario_id'], (float) $solicitud['monto'], (string) $solicitud['moneda']);
+            $vigente = model(SolicitudModel::class)->find($id);
+            $consulta = $this->confirmarGlobal($empresa, is_array($vigente) ? $vigente : $solicitud);
             if ($consulta['confirmada']) {
                 $texto = 'Entrega ratificada. La API confirmó el abono en la TD Global.';
             } elseif (! $consulta['ok']) {
@@ -450,7 +454,7 @@ class Fondos extends BaseController
         if ((int) ($fondo['en_cuenta'] ?? 0) === 1) {
             return redirect()->to('/fondos/' . $id)->with('ok', 'La API ya confirmó el abono en la TD Global.');
         }
-        $consulta = $this->confirmarGlobal($empresa, (int) $solicitud['usuario_id'], (float) $solicitud['monto'], (string) $solicitud['moneda']);
+        $consulta = $this->confirmarGlobal($empresa, $solicitud);
         if (! $consulta['ok']) {
             return redirect()->to('/fondos/' . $id)->with('errores', $consulta['errores']);
         }
@@ -714,12 +718,16 @@ class Fondos extends BaseController
 
     /**
      * @param array<string, mixed> $empresa
+     * @param array<string, mixed> $solicitud
      *
      * @return array{ok: bool, confirmada: bool, errores: list<string>, detalle: string}
      */
-    private function confirmarGlobal(array $empresa, int $usuarioId, float $monto, string $moneda): array
+    private function confirmarGlobal(array $empresa, array $solicitud): array
     {
         $vacio = ['ok' => false, 'confirmada' => false, 'errores' => [], 'detalle' => ''];
+        $usuarioId = (int) $solicitud['usuario_id'];
+        $monto = (float) $solicitud['monto'];
+        $moneda = (string) $solicitud['moneda'];
         $tarjeta = model(TarjetaModel::class)
             ->where('empresa_id', $empresa['id'])
             ->where('emisor', 'global66')
@@ -732,7 +740,8 @@ class Fondos extends BaseController
             return $vacio;
         }
         $cuentas = new CuentaGlobal();
-        $consulta = $cuentas->movimientos((int) $empresa['id'], (string) $tarjeta['billetera']);
+        [$desde, $hasta] = $cuentas->periodo((string) ($solicitud['creada'] ?? ''), (string) ($solicitud['entregada'] ?? ''));
+        $consulta = $cuentas->movimientos((int) $empresa['id'], (string) $tarjeta['billetera'], $desde, $hasta);
         if (! $consulta['ok']) {
             $vacio['errores'] = $consulta['errores'];
 
@@ -745,8 +754,37 @@ class Fondos extends BaseController
             'ok'         => true,
             'confirmada' => $confirmada,
             'errores'    => [],
-            'detalle'    => $confirmada ? '' : $cuentas->explicarConsulta((string) $tarjeta['billetera'], $monto, $moneda, $consulta['movements']),
+            'detalle'    => $confirmada ? '' : $cuentas->explicarConsulta((string) $tarjeta['billetera'], $monto, $moneda, $consulta['movements'], $desde, $hasta),
         ];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $lineas
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function periodoBilletera(array $lineas, string $billetera): array
+    {
+        $cuentas = new CuentaGlobal();
+        $desde = '';
+        $hasta = '';
+        foreach ($lineas as $linea) {
+            if (trim((string) ($linea['billetera'] ?? '')) !== $billetera) {
+                continue;
+            }
+            $solicitud = model(SolicitudModel::class)->find((int) ($linea['solicitud_id'] ?? 0));
+            if (! is_array($solicitud)) {
+                continue;
+            }
+            [$ini, $fin] = $cuentas->periodo((string) ($solicitud['creada'] ?? ''), (string) ($solicitud['entregada'] ?? ''));
+            $desde = $desde === '' ? $ini : min($desde, $ini);
+            $hasta = $hasta === '' ? $fin : max($hasta, $fin);
+        }
+        if ($desde === '') {
+            return $cuentas->periodo(date('Y-m-d H:i:s'), date('Y-m-d H:i:s'));
+        }
+
+        return [$desde, $hasta];
     }
 
     /**

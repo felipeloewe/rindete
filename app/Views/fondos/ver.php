@@ -150,7 +150,7 @@
             <h2>Abono en la TD Global</h2>
             <span>La entrega está ratificada. Falta que la API vea el dinero.</span>
         </div>
-        <p>Consulta la billetera, que es el accountId. El check aparece si hay un abono pagado del mismo monto y la misma moneda. La fecha no se compara.</p>
+        <p>Consulta la billetera entre el día de la solicitud y el día en que se ratificó la entrega. El check aparece si en ese período hay un abono pagado del mismo monto y la misma moneda.</p>
         <form method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/consultar') ?>">
             <?= csrf_field() ?>
             <button class="boton" type="submit">Consultar billetera</button>

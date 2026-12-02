@@ -114,21 +114,35 @@ class CuentaGlobal
      *
      * @return array{ok: bool, errores: list<string>, movements: list<array<string, mixed>>}
      */
-    public function movimientos(int $empresaId, string $billetera): array
+    /**
+     * @return array{0: string, 1: string}
+     */
+    public function periodo(string $pedida, string $ratificada): array
+    {
+        $desde = $this->diaUtc($pedida);
+        $hasta = $this->diaUtc($ratificada !== '' ? $ratificada : date('Y-m-d H:i:s'));
+        if ($hasta < $desde) {
+            $hasta = $desde;
+        }
+
+        return [$desde, $hasta];
+    }
+
+    public function movimientos(int $empresaId, string $billetera, string $desde = '', string $hasta = ''): array
     {
         $conexion = new MediosConexion();
         $medio = $conexion->de($empresaId, 'global66');
         if (! $conexion->validada($medio) || ! is_array($medio)) {
             return ['ok' => false, 'errores' => ['Primero valida la API de Global66 en Integraciones.'], 'movements' => []];
         }
-        $consulta = service('global66')->consultar($conexion->tokenConsulta($medio), $billetera);
+        $consulta = service('global66')->consultar($conexion->tokenConsulta($medio), $billetera, $desde, $hasta);
         if (! $consulta['ok'] && (int) ($consulta['codigo'] ?? 0) === 401) {
             $nuevo = service('global66')->probar((string) ($medio['client_id'] ?? ''), $conexion->clientSecret($medio));
             if (! $nuevo['ok']) {
                 return ['ok' => false, 'errores' => $nuevo['errores'], 'movements' => []];
             }
             $conexion->guardarConsulta((int) $medio['id'], $nuevo['token']);
-            $consulta = service('global66')->consultar($nuevo['token'], $billetera);
+            $consulta = service('global66')->consultar($nuevo['token'], $billetera, $desde, $hasta);
         }
         if (! $consulta['ok']) {
             return ['ok' => false, 'errores' => $consulta['errores'], 'movements' => []];
@@ -142,7 +156,7 @@ class CuentaGlobal
      *
      * @param list<array<string, mixed>> $movimientos
      */
-    public function explicarConsulta(string $billetera, float $monto, string $moneda, array $movimientos): string
+    public function explicarConsulta(string $billetera, float $monto, string $moneda, array $movimientos, string $desde = '', string $hasta = ''): string
     {
         $esperado = Montos::formato($monto, $moneda);
         $vistos = [];
@@ -159,12 +173,36 @@ class CuentaGlobal
                 break;
             }
         }
-        $texto = 'Consulté la billetera ' . $billetera . '. Tiene que ser un abono pagado de ' . $esperado . '. La fecha no se compara.';
+        $rango = '';
+        if ($desde !== '' && $hasta !== '') {
+            $rango = ' entre el ' . $this->diaVisible($desde) . ' y el ' . $this->diaVisible($hasta);
+        }
+        $texto = 'Consulté la billetera ' . $billetera . $rango . '. Tiene que ser un abono pagado de ' . $esperado . '.';
         if ($vistos === []) {
-            return $texto . ' Global66 no trajo abonos en las primeras páginas.';
+            return $texto . ' Global66 no trajo abonos en ese período.';
         }
 
         return $texto . ' Los abonos que trajo: ' . implode('; ', $vistos) . '.';
+    }
+
+    private function diaUtc(string $marca): string
+    {
+        $momento = strtotime(trim($marca));
+        if ($momento === false) {
+            $momento = time();
+        }
+
+        return gmdate('Y-m-d', $momento);
+    }
+
+    private function diaVisible(string $dia): string
+    {
+        $partes = explode('-', $dia);
+        if (count($partes) !== 3) {
+            return $dia;
+        }
+
+        return $partes[2] . '/' . $partes[1] . '/' . $partes[0];
     }
 
     /**

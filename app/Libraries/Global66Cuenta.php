@@ -64,10 +64,12 @@ class Global66Cuenta
     /**
      * @return array{ok: bool, errores: list<string>, movements: list<array<string, mixed>>, totalPages: int, codigo: int}
      */
-    public function consultar(string $token, string $billetera): array
+    public function consultar(string $token, string $billetera, string $desde = '', string $hasta = ''): array
     {
         $token = trim($token);
         $billetera = trim($billetera);
+        $desde = $this->dia($desde);
+        $hasta = $this->dia($hasta);
         if ($token === '') {
             return ['ok' => false, 'errores' => ['Falta el token de consulta de Global66.'], 'movements' => [], 'totalPages' => 0, 'codigo' => 401];
         }
@@ -77,8 +79,9 @@ class Global66Cuenta
         $todos = [];
         $paginas = 1;
         $codigo = 200;
-        for ($pagina = 1; $pagina <= 3 && $pagina <= $paginas; $pagina++) {
-            $respuesta = $this->pagina($token, $billetera, $pagina);
+        $tope = ($desde !== '' || $hasta !== '') ? 10 : 3;
+        for ($pagina = 1; $pagina <= $tope && $pagina <= $paginas; $pagina++) {
+            $respuesta = $this->pagina($token, $billetera, $pagina, $desde, $hasta);
             if (! $respuesta['ok']) {
                 return $respuesta;
             }
@@ -90,12 +93,32 @@ class Global66Cuenta
         return ['ok' => true, 'errores' => [], 'movements' => $todos, 'totalPages' => $paginas, 'codigo' => $codigo];
     }
 
+    private function dia(string $marca): string
+    {
+        $marca = trim($marca);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $marca) === 1) {
+            return $marca;
+        }
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})/', $marca, $fecha) === 1) {
+            return $fecha[1];
+        }
+
+        return '';
+    }
+
     /**
      * @return array{ok: bool, errores: list<string>, movements: list<array<string, mixed>>, totalPages: int, codigo: int}
      */
-    private function pagina(string $token, string $billetera, int $pagina): array
+    private function pagina(string $token, string $billetera, int $pagina, string $desde, string $hasta): array
     {
-        $respuesta = $this->enviar('GET', '/b2b/movements/' . rawurlencode($billetera) . '?page=' . $pagina, null, $token);
+        $consulta = ['page' => (string) $pagina];
+        if ($desde !== '') {
+            $consulta['dateFrom'] = $desde;
+        }
+        if ($hasta !== '') {
+            $consulta['dateTo'] = $hasta;
+        }
+        $respuesta = $this->enviar('GET', '/b2b/movements/' . rawurlencode($billetera) . '?' . http_build_query($consulta), null, $token);
         $json = $respuesta['json'];
         $codigo = (int) $respuesta['codigo'];
         if ($codigo === 401) {

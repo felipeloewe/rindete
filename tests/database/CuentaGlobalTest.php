@@ -498,10 +498,34 @@ final class CuentaGlobalTest extends CIUnitTestCase
             'medio' => 'global',
             $seguridad->getTokenName() => $seguridad->getHash(),
         ]);
+        $rutas = [];
+        \Config\Services::injectMock('global66', new Global66Cuenta(static function (string $metodo, string $ruta, ?string $cuerpo, ?string $token) use (&$rutas): array {
+            unset($metodo, $cuerpo, $token);
+            $rutas[] = $ruta;
+            if (str_starts_with($ruta, '/b2b/movements/')) {
+                return ['codigo' => 200, 'json' => ['movements' => [], 'totalPages' => 1]];
+            }
+
+            return ['codigo' => 404, 'json' => null];
+        }));
         $seguridad = service('security');
-        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/ratificar', [
+        $ratificada = $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/ratificar', [
             $seguridad->getTokenName() => $seguridad->getHash(),
-        ])->assertSessionHas('ok', 'Entrega ratificada por TD Global. Consulté la billetera 111. Tiene que ser un abono pagado de CLP 15.000. La fecha no se compara. Global66 no trajo abonos en las primeras páginas.');
+        ]);
+        $vigente = model(SolicitudModel::class)->find($pedido['solicitud']['id']);
+        $diaPedido = date('d/m/Y', strtotime((string) $vigente['creada']));
+        $diaEntrega = date('d/m/Y', strtotime((string) $vigente['entregada']));
+        $detalle = 'Consulté la billetera 111 entre el ' . $diaPedido . ' y el ' . $diaEntrega . '. Tiene que ser un abono pagado de CLP 15.000. Global66 no trajo abonos en ese período.';
+        $ratificada->assertSessionHas('ok', 'Entrega ratificada por TD Global. ' . $detalle);
+        $desde = date('Y-m-d', strtotime((string) $vigente['creada']));
+        $hasta = date('Y-m-d', strtotime((string) $vigente['entregada']));
+        $conFechas = false;
+        foreach ($rutas as $ruta) {
+            if (str_contains($ruta, 'dateFrom=' . $desde) && str_contains($ruta, 'dateTo=' . $hasta)) {
+                $conFechas = true;
+            }
+        }
+        $this->assertTrue($conFechas);
         $fondo = model(FondoModel::class)->where('solicitud_id', $pedido['solicitud']['id'])->first();
         $this->assertSame(0, (int) $fondo['en_cuenta']);
 
@@ -514,7 +538,7 @@ final class CuentaGlobalTest extends CIUnitTestCase
         $seguridad = service('security');
         $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/consultar', [
             $seguridad->getTokenName() => $seguridad->getHash(),
-        ])->assertSessionHas('ok', 'Consulté la billetera 111. Tiene que ser un abono pagado de CLP 15.000. La fecha no se compara. Global66 no trajo abonos en las primeras páginas.');
+        ])->assertSessionHas('ok', $detalle);
         $this->assertSame(0, (int) model(FondoModel::class)->find($fondo['id'])['en_cuenta']);
 
         \Config\Services::injectMock('global66', new Global66Cuenta(static function (string $metodo, string $ruta, ?string $cuerpo, ?string $token): array {
