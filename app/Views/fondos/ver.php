@@ -6,7 +6,7 @@
 <header class="pagina">
     <div>
         <h1><?= esc($solicitud['motivo']) ?></h1>
-        <p><span class="<?= esc(\App\Libraries\Estados::claseSolicitud((string) $solicitud['estado']), 'attr') ?>"><?= esc(\App\Libraries\Estados::solicitud((string) $solicitud['estado'])) ?></span></p>
+        <p><span class="<?= esc(\App\Libraries\Estados::claseSolicitud((string) $solicitud['estado']), 'attr') ?>"><?= esc(\App\Libraries\Estados::solicitud((string) $solicitud['estado'])) ?></span><?php if (in_array((string) $solicitud['estado'], ['aceptada', 'en_aprobacion'], true)) : ?> <span class="chip">No entregada</span><?php endif ?><?php if ($fondo !== null && (string) ($fondo['medio'] ?? '') === 'global' && (int) ($fondo['en_cuenta'] ?? 0) === 1) : ?> <span class="check-verde" title="La API confirmó el abono">✓</span><?php endif ?></p>
     </div>
     <a class="boton claro" href="<?= base_url('fondos') ?>">Volver</a>
 </header>
@@ -93,18 +93,37 @@
         </div>
     </section>
 <?php endif ?>
+<?php if ($tesoreria && $solicitud['estado'] === 'en_aprobacion') : ?>
+    <section class="caja caja-admin">
+        <div class="caja-cabeza">
+            <h2>Aprobación</h2>
+            <span>Supera el límite configurado.</span>
+        </div>
+        <dl class="ficha">
+            <div><dt>Límite</dt><dd><?= esc(\App\Libraries\Montos::formato((float) $limite, (string) $solicitud['moneda'])) ?></dd></div>
+            <div><dt>Exceso</dt><dd><?= esc(\App\Libraries\Montos::formato(max(0, (float) $solicitud['monto'] - (float) $limite), (string) $solicitud['moneda'])) ?></dd></div>
+        </dl>
+        <form method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/aprobar') ?>">
+            <?= csrf_field() ?>
+            <button class="boton" type="submit">Aprobar</button>
+        </form>
+    </section>
+<?php endif ?>
 <?php if ($tesoreria && $solicitud['estado'] === 'aceptada') : ?>
     <section class="caja caja-admin">
         <div class="caja-cabeza">
             <h2>Entrega</h2>
-            <span>Tesorería entrega el fondo.</span>
+            <span>Aceptada, no entregada.</span>
         </div>
-        <p>Lo normal es pagar con la <a href="<?= base_url('fondos/nomina') ?>">nómina</a>, que junta a todas las personas en un solo archivo del banco. Si ya entregaste este dinero por otro medio, márcalo aquí.</p>
         <div class="acciones">
-            <form class="plano" method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/entregar') ?>">
-                <?= csrf_field() ?>
-                <button class="boton claro" type="submit">Ya lo entregué a mano</button>
-            </form>
+            <?php foreach (\App\Libraries\EntregaFondos::MODOS as $clave => $texto) : ?>
+                <?php if (! \App\Libraries\EntregaFondos::permite($persona ?? [], $clave)) continue; ?>
+                <form class="plano" method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/medio') ?>">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="medio" value="<?= esc($clave) ?>">
+                    <button class="boton<?= $clave === 'mano' ? ' claro' : '' ?>" type="submit"><?= esc($texto) ?></button>
+                </form>
+            <?php endforeach ?>
         </div>
     </section>
 <?php endif ?>

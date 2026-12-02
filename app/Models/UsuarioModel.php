@@ -17,7 +17,7 @@ class UsuarioModel extends Model
     protected $afterFind        = ['hidratar'];
     protected $allowedFields    = [
         'empresa_id', 'rol', 'activo', 'creado', 'politica_version', 'politica_aceptada_en', 'clave_inicial',
-        'puede_rendir_sin_solicitud', 'monto_maximo_rendicion', 'rinde',
+        'puede_rendir_sin_solicitud', 'monto_maximo_rendicion', 'entrega_exclusiva', 'entrega_modo', 'rinde',
     ];
 
     /**

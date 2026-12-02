@@ -145,6 +145,7 @@ class CuentaGlobal
                 'moneda'       => (string) $solicitud['moneda'],
                 'estado'       => 'abierto',
                 'origen'       => '',
+                'medio'        => 'global',
                 'en_cuenta'    => 1,
                 'track_id'     => $track,
                 'creado'       => $ahora,

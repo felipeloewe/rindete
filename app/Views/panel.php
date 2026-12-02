@@ -30,6 +30,9 @@
             <a href="<?= base_url('fondos') ?>"><strong><?= esc((string) $porAceptar) ?></strong><span>Fondos por aceptar</span></a>
         <?php endif ?>
         <?php if ($esAdmin || $esTesorero) : ?>
+            <?php if (($porAprobar ?? 0) > 0) : ?>
+                <a href="<?= base_url('fondos') ?>"><strong><?= esc((string) $porAprobar) ?></strong><span>Fondos en aprobación</span></a>
+            <?php endif ?>
             <a href="<?= base_url('fondos/nomina') ?>"><strong><?= esc((string) $porEntregar) ?></strong><span>Fondos por entregar</span></a>
         <?php endif ?>
     </div>

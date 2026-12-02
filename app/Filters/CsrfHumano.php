@@ -24,12 +24,12 @@ class CsrfHumano implements FilterInterface
 
         try {
             $security->verify($request);
-        } catch (SecurityException) {
+        } catch (SecurityException $excepcion) {
             if ($security->shouldRedirect() && ! $request->isAJAX()) {
                 return redirect()->back()->with('error', 'La página venció. Vuelve a guardar.');
             }
 
-            throw $e;
+            throw $excepcion;
         }
 
         return null;

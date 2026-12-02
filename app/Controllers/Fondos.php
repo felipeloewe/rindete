@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\BancosChile;
+use App\Libraries\CuentaGlobal;
+use App\Libraries\EntregaFondos;
 use App\Libraries\Global66Cuenta;
 use App\Libraries\MediosConexion;
 use App\Libraries\Planes;
@@ -38,19 +40,48 @@ class Fondos extends BaseController
             $solicitudes,
             static fn (array $item): bool => (string) $item['estado'] === 'en_aceptacion' && (int) $item['turno_usuario_id'] === (int) $usuario['id'],
         ));
+        $enAprobacion = array_values(array_filter(
+            $solicitudes,
+            static fn (array $item): bool => (string) $item['estado'] === 'en_aprobacion',
+        ));
         $porEntregar = $tesoreria
             ? array_values(array_filter($solicitudes, static fn (array $item): bool => (string) $item['estado'] === 'aceptada'))
             : [];
+        $enCuenta = [];
+        foreach (model(FondoModel::class)->where('empresa_id', $empresa['id'])->where('en_cuenta', 1)->findAll() as $fondo) {
+            $enCuenta[(int) $fondo['solicitud_id']] = true;
+        }
+        $personas = model(UsuarioModel::class)->where('empresa_id', $empresa['id'])->where('activo', 1)->orderBy('id', 'ASC')->findAll();
+        $limites = [];
+        foreach ($personas as $persona) {
+            $limites[(int) $persona['id']] = EntregaFondos::limite($persona, $empresa);
+        }
+        $bolsillo = (string) $this->request->getGet('bolsillo');
+        if (EntregaFondos::exclusiva($usuario)) {
+            $bolsillo = EntregaFondos::modo($usuario);
+        }
+        if (! isset(EntregaFondos::MODOS[$bolsillo])) {
+            $bolsillo = 'banco';
+        }
 
         return view('fondos/index', [
             'solicitudes' => $solicitudes,
             'enTurno'     => $enTurno,
+            'enAprobacion'=> $tesoreria ? $enAprobacion : [],
             'porEntregar' => $porEntregar,
             'fondos'      => $fondos->orderBy('id', 'DESC')->findAll(),
+            'enCuenta'    => $enCuenta,
             'nombres'     => $this->nombres((int) $empresa['id']),
             'tesoreria'   => $tesoreria,
             'marca'       => Roles::esTesorero($usuario) ? 'Tesorería' : 'Administración',
             'puedeRendir' => Planes::esRendidor($usuario),
+            'categorias'  => model(CategoriaModel::class)->where('empresa_id', $empresa['id'])->where('activa', 1)->orderBy('nombre', 'ASC')->findAll(),
+            'moneda'      => Paises::pais((string) $empresa['pais'])['moneda'] ?? 'USD',
+            'maximo'      => EntregaFondos::limite($usuario, $empresa),
+            'personas'    => $personas,
+            'limites'     => $limites,
+            'bolsillo'    => $bolsillo,
+            'entrega'     => $usuario,
         ]);
     }
 
@@ -252,6 +283,7 @@ class Fondos extends BaseController
             (string) $this->request->getPost('monto'),
             (int) $this->request->getPost('categoria_id'),
             (string) $this->request->getPost('descripcion'),
+            (int) $this->request->getPost('usuario_id'),
         );
         if (! $resultado['ok']) {
             return redirect()->to('/fondos/nueva')->withInput()->with('errores', $resultado['errores']);
@@ -267,6 +299,7 @@ class Fondos extends BaseController
         if ($solicitud === null || $usuario === null) {
             return redirect()->to('/fondos')->with('error', 'No encontramos esa solicitud.');
         }
+        $persona = model(UsuarioModel::class)->find((int) $solicitud['usuario_id']);
         $categoriaId = (int) ($solicitud['categoria_id'] ?? 0);
         $categoria = $categoriaId > 0 ? model(CategoriaModel::class)->find($categoriaId) : null;
         $fondo = model(FondoModel::class)->where('solicitud_id', $solicitud['id'])->first();
@@ -282,6 +315,8 @@ class Fondos extends BaseController
             'turno'          => (int) ($solicitud['turno_usuario_id'] ?? 0) === (int) $usuario['id'],
             'tesoreria'      => Roles::cierraNomina($usuario),
             'puedeDeshacer'  => (new SolicitudServicio())->puedeDeshacerEntrega($solicitud, $usuario),
+            'persona'        => is_array($persona) ? $persona : $usuario,
+            'limite'         => EntregaFondos::limite(is_array($persona) ? $persona : $usuario, $empresa),
         ]);
     }
 
@@ -313,6 +348,53 @@ class Fondos extends BaseController
         }
 
         return redirect()->to('/fondos')->with('ok', 'Solicitud rechazada.');
+    }
+
+    public function aprobar(int $id)
+    {
+        [$usuario, , $solicitud] = $this->visible($id);
+        if ($solicitud === null || $usuario === null) {
+            return redirect()->to('/fondos')->with('error', 'No encontramos esa solicitud.');
+        }
+        $resultado = (new SolicitudServicio())->aprobar($solicitud, $usuario);
+        if (! $resultado['ok']) {
+            return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to('/fondos/' . $id)->with('ok', 'Solicitud aceptada. Falta entregar el fondo.');
+    }
+
+    public function medio(int $id)
+    {
+        [$usuario, $empresa, $solicitud] = $this->visible($id);
+        if ($solicitud === null || $usuario === null || $empresa === null) {
+            return redirect()->to('/fondos')->with('error', 'No encontramos esa solicitud.');
+        }
+        $medio = (string) $this->request->getPost('medio');
+        if ($medio === 'banco') {
+            $persona = model(UsuarioModel::class)->find((int) $solicitud['usuario_id']);
+            if (! is_array($persona) || ! EntregaFondos::permite($persona, 'banco')) {
+                return redirect()->to('/fondos/' . $id)->with('errores', ['Esa modalidad está bloqueada para esta persona.']);
+            }
+            if ((string) $solicitud['estado'] !== 'aceptada') {
+                return redirect()->to('/fondos/' . $id)->with('errores', ['El fondo se entrega cuando la solicitud está aceptada.']);
+            }
+            model(SolicitudModel::class)->update($id, ['medio' => 'banco']);
+
+            return redirect()->to('/fondos/nomina')->with('ok', 'Quedó en la nómina bancaria. Se entrega al crearla.');
+        }
+        $resultado = (new SolicitudServicio())->entregar($solicitud, $usuario, $medio);
+        if (! $resultado['ok']) {
+            return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
+        }
+        if ($medio === 'global') {
+            $this->confirmarGlobal($empresa, (int) $solicitud['usuario_id'], (float) $solicitud['monto'], (string) $solicitud['moneda']);
+        }
+        $texto = $medio === 'global'
+            ? 'Fondo entregado por TD Global. El check verde aparece cuando la API confirma el abono.'
+            : 'Fondo entregado en mano.';
+
+        return redirect()->to('/fondos/' . $id)->with('ok', $texto);
     }
 
     public function entregar(int $id)
@@ -533,12 +615,43 @@ class Fondos extends BaseController
         return $bancos;
     }
 
+    /**
+     * @param array<string, mixed> $empresa
+     */
+    private function confirmarGlobal(array $empresa, int $usuarioId, float $monto, string $moneda): void
+    {
+        $tarjeta = model(TarjetaModel::class)
+            ->where('empresa_id', $empresa['id'])
+            ->where('emisor', 'global66')
+            ->where('titular_id', $usuarioId)
+            ->where('activa', 1)
+            ->first();
+        if (! is_array($tarjeta) || (string) $tarjeta['billetera'] === '') {
+            return;
+        }
+        $medio = (new MediosConexion())->de((int) $empresa['id'], 'global66');
+        if ($medio === null) {
+            return;
+        }
+        $token = (new MediosConexion())->tokenConsulta($medio);
+        if ($token === '') {
+            return;
+        }
+        $consulta = (new Global66Cuenta())->consultar($token, (string) $tarjeta['billetera']);
+        if (! $consulta['ok']) {
+            return;
+        }
+        (new TrazadorMedios())->incorporar((int) $empresa['id'], (int) $tarjeta['id'], $consulta['movements']);
+        (new CuentaGlobal())->confirmarLlegada((int) $empresa['id'], $usuarioId, $monto, $moneda, '');
+    }
+
     private function aviso(string $estado): string
     {
         return [
             'detenida'      => 'La solicitud se detuvo por una regla.',
             'en_aceptacion' => 'La solicitud entró al flujo de aceptación.',
-            'aceptada'      => 'Solicitud aceptada. Tesorería puede entregar el fondo.',
+            'en_aprobacion' => 'La solicitud supera el límite y espera aprobación.',
+            'aceptada'      => 'Solicitud aceptada. Falta entregar el fondo.',
             'entregada'     => 'Fondo entregado. El saldo inicial es el monto aceptado.',
         ][$estado] ?? 'Solicitud guardada.';
     }

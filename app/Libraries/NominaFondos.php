@@ -19,19 +19,14 @@ class NominaFondos
         if ($mes < 1 || $mes > 12) {
             return ['ok' => false, 'errores' => ['Elige un mes.']];
         }
-        $billeteras = $this->billeteras($empresaId);
-        $pendientes = [];
-        $globales = 0;
-        foreach ($this->pendientesMes($empresaId, $anio, $mes) as $solicitud) {
-            if (($billeteras[(int) $solicitud['usuario_id']] ?? '') !== '') {
-                $globales++;
-                continue;
-            }
-            $pendientes[] = $solicitud;
-        }
+        $grupos = $this->clasificar($empresaId, $this->pendientesMes($empresaId, $anio, $mes));
+        $pendientes = $grupos['banco'];
         if ($pendientes === []) {
-            if ($globales > 0) {
+            if ($grupos['global'] !== []) {
                 return ['ok' => false, 'errores' => ['Esas solicitudes tienen billetera Global66. Van a la nómina de Global, no al banco.']];
+            }
+            if ($grupos['mano'] !== []) {
+                return ['ok' => false, 'errores' => ['Esas solicitudes se entregan en mano.']];
             }
 
             return ['ok' => false, 'errores' => ['No hay solicitudes aceptadas de este mes para la nómina de fondos por rendir.']];
@@ -103,10 +98,12 @@ class NominaFondos
                 'saldo'        => $solicitud['monto'],
                 'moneda'       => (string) $solicitud['moneda'],
                 'estado'       => 'abierto',
+                'medio'        => 'banco',
                 'creado'       => $ahora,
             ]);
             $db->table('solicitudes')->where('id', (int) $solicitud['id'])->update([
                 'estado'    => 'entregada',
+                'medio'     => 'banco',
                 'entregada' => $ahora,
             ]);
         }
@@ -126,16 +123,7 @@ class NominaFondos
         if ($mes < 1 || $mes > 12) {
             return ['ok' => false, 'errores' => ['Elige un mes.']];
         }
-        $billeteras = $this->billeteras($empresaId);
-        $pendientes = [];
-        foreach ($this->pendientesMes($empresaId, $anio, $mes) as $solicitud) {
-            $billetera = $billeteras[(int) $solicitud['usuario_id']] ?? '';
-            if ($billetera === '') {
-                continue;
-            }
-            $solicitud['billetera'] = $billetera;
-            $pendientes[] = $solicitud;
-        }
+        $pendientes = $this->pendientesGlobal($empresaId, $anio, $mes);
         if ($pendientes === []) {
             return ['ok' => false, 'errores' => ['No hay solicitudes aceptadas de personas con billetera Global66.']];
         }
@@ -307,7 +295,7 @@ class NominaFondos
      */
     public function pendientes(int $empresaId, int $anio, int $mes): array
     {
-        return $this->sinBilletera($empresaId, $this->pendientesMes($empresaId, $anio, $mes));
+        return $this->clasificar($empresaId, $this->pendientesMes($empresaId, $anio, $mes))['banco'];
     }
 
     /**
@@ -315,18 +303,55 @@ class NominaFondos
      */
     public function pendientesGlobal(int $empresaId, int $anio, int $mes): array
     {
+        return $this->clasificar($empresaId, $this->pendientesMes($empresaId, $anio, $mes))['global'];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $solicitudes
+     *
+     * @return array{banco: list<array<string, mixed>>, global: list<array<string, mixed>>, mano: list<array<string, mixed>>}
+     */
+    private function clasificar(int $empresaId, array $solicitudes): array
+    {
         $billeteras = $this->billeteras($empresaId);
-        $salida = [];
-        foreach ($this->pendientesMes($empresaId, $anio, $mes) as $solicitud) {
+        $personas = [];
+        foreach (model(UsuarioModel::class)->where('empresa_id', $empresaId)->findAll() as $persona) {
+            $personas[(int) $persona['id']] = $persona;
+        }
+        $banco = [];
+        $global = [];
+        $mano = [];
+        foreach ($solicitudes as $solicitud) {
+            $persona = $personas[(int) $solicitud['usuario_id']] ?? [];
+            $exclusiva = is_array($persona) && EntregaFondos::exclusiva($persona);
+            $forzado = $exclusiva ? EntregaFondos::modo($persona) : '';
+            $medio = (string) ($solicitud['medio'] ?? '');
             $billetera = $billeteras[(int) $solicitud['usuario_id']] ?? '';
-            if ($billetera === '') {
+            if ($forzado !== '') {
+                $destino = $forzado;
+            } elseif ($medio !== '') {
+                $destino = $medio;
+            } elseif ($billetera !== '') {
+                $destino = 'global';
+            } else {
+                $destino = 'banco';
+            }
+            if ($destino === 'global') {
+                if ($billetera === '') {
+                    continue;
+                }
+                $solicitud['billetera'] = $billetera;
+                $global[] = $solicitud;
                 continue;
             }
-            $solicitud['billetera'] = $billetera;
-            $salida[] = $solicitud;
+            if ($destino === 'mano') {
+                $mano[] = $solicitud;
+                continue;
+            }
+            $banco[] = $solicitud;
         }
 
-        return $salida;
+        return ['banco' => $banco, 'global' => $global, 'mano' => $mano];
     }
 
     /**

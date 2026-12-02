@@ -108,6 +108,7 @@ class Estados
         return [
             'detenida'      => 'Detenida',
             'en_aceptacion' => 'En aceptación',
+            'en_aprobacion' => 'En aprobación',
             'aceptada'      => 'Aceptada',
             'rechazada'     => 'Rechazada',
             'entregada'     => 'Entregada',
@@ -119,6 +120,7 @@ class Estados
         return [
             'detenida'      => 'chip chip-observado',
             'en_aceptacion' => 'chip chip-en_rendicion',
+            'en_aprobacion' => 'chip chip-observado',
             'aceptada'      => 'chip chip-legalizado',
             'rechazada'     => 'chip chip-devuelto',
             'entregada'     => 'chip chip-aprobado',

@@ -37,6 +37,7 @@ class Home extends BaseController
         $porAceptar = 0;
         $aceptador = false;
         $porEntregar = 0;
+        $porAprobar = 0;
         if ($usuario !== null) {
             $porAceptar = model(SolicitudModel::class)
                 ->where('empresa_id', (int) $usuario['empresa_id'])
@@ -52,6 +53,10 @@ class Home extends BaseController
                     ->where('empresa_id', (int) $usuario['empresa_id'])
                     ->where('estado', 'aceptada')
                     ->countAllResults();
+                $porAprobar = model(SolicitudModel::class)
+                    ->where('empresa_id', (int) $usuario['empresa_id'])
+                    ->where('estado', 'en_aprobacion')
+                    ->countAllResults();
             }
         }
 
@@ -59,6 +64,7 @@ class Home extends BaseController
             'porAceptar'  => $porAceptar,
             'aceptador'   => $aceptador,
             'porEntregar' => $porEntregar,
+            'porAprobar'  => $porAprobar,
             'puedeRendir' => $usuario !== null && Planes::esRendidor($usuario),
             'usuario'  => $usuario,
             'empresa'  => $empresa,

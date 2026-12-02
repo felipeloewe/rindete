@@ -495,7 +495,23 @@ dialog.popup p { margin: 0.2rem 0 0.7rem; }
 
 dialog.popup ul { margin: 0 0 1rem; padding-left: 1.15rem; }
 
-dialog.popup li { margin: 0.2rem 0; }
+dialog.popup.popup-ancho { max-width: 36rem; }
+
+.pestanas { display: flex; gap: 0.45rem; margin: 0 0 1rem; }
+.pestana {
+    display: inline-block;
+    padding: 0.45rem 0.8rem;
+    border-radius: 999px;
+    background: white;
+    color: var(--titulo);
+    text-decoration: none;
+    border: 1px solid var(--line);
+}
+.pestana.activa { background: var(--accent); border-color: var(--accent); }
+.pestana-off { opacity: 0.4; pointer-events: none; }
+.check-verde { color: #1f7a45; font-weight: 700; margin-left: 0.35rem; }
+.modos { border: 1px solid var(--line); border-radius: 12px; margin: 0.6rem 0; padding: 0.6rem 0.8rem; }
+.modos legend { padding: 0 0.3rem; }
 
 .aviso { padding: 0.7rem 0.85rem; border-radius: 8px; }
 .aviso.ok { background: var(--sage); color: var(--ink); }

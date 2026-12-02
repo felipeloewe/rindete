@@ -68,6 +68,7 @@
                 <input type="checkbox" name="puede_rendir_sin_solicitud" value="1" <?= old('puede_rendir_sin_solicitud') ? 'checked' : '' ?>>
                 Puede rendir sin solicitud
             </label>
+            <?= view('personas/entrega', ['exclusiva' => old('entrega_exclusiva'), 'modo' => (string) old('entrega_modo')]) ?>
             <button class="boton" type="submit">Agregar persona</button>
         </form>
     </section>
@@ -96,6 +97,10 @@
                 <input type="checkbox" name="puede_rendir_sin_solicitud" value="1" <?= (int) ($persona['puede_rendir_sin_solicitud'] ?? 0) === 1 ? 'checked' : '' ?>>
                 Puede rendir sin solicitud
             </label>
+            <?= view('personas/entrega', [
+                'exclusiva' => (int) ($persona['entrega_exclusiva'] ?? 0) === 1,
+                'modo'      => (string) ($persona['entrega_modo'] ?? ''),
+            ]) ?>
             <div class="grid-2">
                 <label>Tope propio de rendición
                     <input name="monto_maximo" inputmode="decimal" value="<?= $persona['monto_maximo_rendicion'] === null || $persona['monto_maximo_rendicion'] === '' ? '' : esc((string) $persona['monto_maximo_rendicion']) ?>" placeholder="Vacío usa el de la empresa">
