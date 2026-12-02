@@ -16,7 +16,12 @@
     </div>
     <dl class="ficha">
         <div><dt>Persona</dt><dd><?= esc($nombres[(int) $solicitud['usuario_id']] ?? '') ?></dd></div>
-        <div><dt>Gasto</dt><dd><?= esc($categoria['nombre'] ?? '') ?></dd></div>
+        <?php if (trim((string) ($solicitud['descripcion'] ?? '')) !== '') : ?>
+            <div><dt>Descripción</dt><dd><?= esc((string) $solicitud['descripcion']) ?></dd></div>
+        <?php endif ?>
+        <?php if ($categoria !== null) : ?>
+            <div><dt>Gasto</dt><dd><?= esc($categoria['nombre'] ?? '') ?></dd></div>
+        <?php endif ?>
         <div><dt>Monto</dt><dd><?= esc(\App\Libraries\Montos::formato((float) $solicitud['monto'], (string) $solicitud['moneda'])) ?></dd></div>
         <div><dt>Pedida el</dt><dd><?= esc(date('d/m/Y', strtotime((string) $solicitud['creada']))) ?></dd></div>
         <?php if ($fondo !== null) : ?>

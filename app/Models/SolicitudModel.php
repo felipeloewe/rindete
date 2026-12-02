@@ -13,7 +13,7 @@ class SolicitudModel extends Model
     protected $useAutoIncrement = true;
     protected $returnType       = 'array';
     protected $allowedFields    = [
-        'empresa_id', 'usuario_id', 'categoria_id', 'motivo', 'monto', 'moneda', 'estado', 'detalle',
+        'empresa_id', 'usuario_id', 'categoria_id', 'motivo', 'descripcion', 'monto', 'moneda', 'estado', 'detalle',
         'turno_usuario_id', 'turno_orden', 'creada', 'resuelta', 'entregada',
     ];
 }

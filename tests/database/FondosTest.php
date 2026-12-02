@@ -37,7 +37,7 @@ final class FondosTest extends CIUnitTestCase
         $empresa = model(EmpresaModel::class)->find($empresa['id']);
         $categoria = model(CategoriaModel::class)->where('nombre', 'Alimentación')->first();
         $servicio = new SolicitudServicio();
-        $pedido = $servicio->pedir($luis, $empresa, 'Viaje corto', '8000', (int) $categoria['id']);
+        $pedido = $servicio->pedir($luis, $empresa, 'Viaje corto', '8000', (int) $categoria['id'], 'Pasajes y comida del viaje corto');
 
         $this->assertTrue($pedido['ok'], implode(' ', $pedido['errores']));
         $this->assertSame('en_aceptacion', $pedido['solicitud']['estado']);
@@ -56,12 +56,17 @@ final class FondosTest extends CIUnitTestCase
         $categoria = model(CategoriaModel::class)->where('nombre', 'Alimentación')->first();
         $servicio = new SolicitudServicio();
 
-        $sobre = $servicio->pedir($ana, $empresa, 'Viaje largo', '25000', (int) $categoria['id']);
+        $sobre = $servicio->pedir($ana, $empresa, 'Viaje largo', '25000', 0, 'Viaje que supera el tope de la rendición');
         $this->assertSame('detenida', $sobre['solicitud']['estado']);
         $this->assertSame('Supera el monto máximo de una rendición.', $sobre['solicitud']['detalle']);
+        $this->assertSame(0, (int) $sobre['solicitud']['categoria_id']);
 
         db_connect()->table('gastos_aceptados')->where('categoria_id', $categoria['id'])->delete();
-        $ajena = $servicio->pedir($ana, $empresa, 'Otra cosa', '3000', (int) $categoria['id']);
+        $libre = $servicio->pedir($ana, $empresa, 'Sin gasto', '3000', 0, 'Fondo para varios gastos del mes');
+        $this->assertTrue($libre['ok'], implode(' ', $libre['errores']));
+        $this->assertNotSame('detenida', $libre['solicitud']['estado']);
+
+        $ajena = $servicio->pedir($ana, $empresa, 'Otra cosa', '3000', (int) $categoria['id'], 'Un solo almuerzo');
         $this->assertSame('detenida', $ajena['solicitud']['estado']);
         $this->assertSame('Ese gasto no está permitido para esta persona.', $ajena['solicitud']['detalle']);
     }
@@ -74,7 +79,7 @@ final class FondosTest extends CIUnitTestCase
         model(AceptadorModel::class)->insert(['empresa_id' => $empresa['id'], 'usuario_id' => $luis['id'], 'orden' => 2]);
         $categoria = model(CategoriaModel::class)->where('nombre', 'Transporte')->first();
         $servicio = new SolicitudServicio();
-        $pedido = $servicio->pedir($ana, $empresa, 'Pasajes', '12000', (int) $categoria['id']);
+        $pedido = $servicio->pedir($ana, $empresa, 'Pasajes', '12000', (int) $categoria['id'], 'Pasajes de ida y vuelta');
 
         $this->assertSame('en_aceptacion', $pedido['solicitud']['estado']);
         $this->assertSame((int) $ana['id'], (int) $pedido['solicitud']['turno_usuario_id']);
@@ -127,16 +132,51 @@ final class FondosTest extends CIUnitTestCase
 
         $seguridad = service('security');
         $categoria = model(CategoriaModel::class)->where('nombre', 'Alimentación')->first();
+        $formulario = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/nueva');
+        $formulario->assertOK();
+        $formulario->assertSee('Descripción larga');
+        $formulario->assertSee('La rendición es de un solo ítem');
+
         $envio = $this->withSession(['usuario_id' => $ana['id']])->post('fondos', [
             'motivo'                       => 'Almuerzo de trabajo',
+            'descripcion'                  => 'Almuerzos con clientes durante la semana',
             'monto'                        => '4500',
-            'categoria_id'                 => (string) $categoria['id'],
             $seguridad->getTokenName()     => $seguridad->getHash(),
         ]);
         $envio->assertRedirect();
         $guardada = model(SolicitudModel::class)->first();
         $this->assertSame('en_aceptacion', $guardada['estado']);
         $this->assertSame((int) $ana['id'], (int) $guardada['turno_usuario_id']);
+        $this->assertSame(0, (int) $guardada['categoria_id']);
+        $this->assertSame('Almuerzos con clientes durante la semana', $guardada['descripcion']);
+        $ficha = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/' . $guardada['id']);
+        $ficha->assertSee('Descripción');
+        $ficha->assertSee('Almuerzos con clientes durante la semana');
+        $this->assertStringNotContainsString('<dt>Gasto</dt>', $ficha->getBody());
+
+        $seguridad = service('security');
+        $largo = $this->withSession(['usuario_id' => $ana['id']])->post('fondos', [
+            'motivo'      => 'Texto largo',
+            'descripcion' => str_repeat('a', 101),
+            'monto'       => '1000',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $largo->assertSessionHas('errores', ['La descripción admite hasta 100 caracteres.']);
+
+        $seguridad = service('security');
+        $unico = $this->withSession(['usuario_id' => $ana['id']])->post('fondos', [
+            'motivo'       => 'Un almuerzo',
+            'descripcion'  => 'Almuerzo con el cliente',
+            'monto'        => '4500',
+            'categoria_id' => (string) $categoria['id'],
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $unico->assertRedirect();
+        $conGasto = model(SolicitudModel::class)->where('motivo', 'Un almuerzo')->first();
+        $this->assertSame((int) $categoria['id'], (int) $conGasto['categoria_id']);
+        $verGasto = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/' . $conGasto['id']);
+        $verGasto->assertSee('Gasto');
+        $verGasto->assertSee('Alimentación');
     }
 
     public function testElMenuSeparaLoDelUsuarioDeLoDelAdministrador(): void
@@ -180,7 +220,7 @@ final class FondosTest extends CIUnitTestCase
         model(EmpresaModel::class)->update($empresa['id'], ['detener_tipo' => 0]);
         $empresa = model(EmpresaModel::class)->find($empresa['id']);
         $categoria = model(CategoriaModel::class)->where('nombre', 'Alimentación')->first();
-        $pedido = (new SolicitudServicio())->pedir($luis, $empresa, 'Caja de viaje', '9000', (int) $categoria['id']);
+        $pedido = (new SolicitudServicio())->pedir($luis, $empresa, 'Caja de viaje', '9000', (int) $categoria['id'], 'Caja para el viaje');
         $this->assertTrue($pedido['ok'], implode(' ', $pedido['errores']));
         $aceptada = (new SolicitudServicio())->aceptar($pedido['solicitud'], $ana);
         $this->assertSame('aceptada', $aceptada['solicitud']['estado']);
@@ -238,7 +278,7 @@ final class FondosTest extends CIUnitTestCase
         $luis = $this->rendidor((int) $empresa['id']);
         model(AceptadorModel::class)->insert(['empresa_id' => $empresa['id'], 'usuario_id' => $luis['id'], 'orden' => 1]);
         $categoria = model(CategoriaModel::class)->where('nombre', 'Transporte')->first();
-        $pedido = (new SolicitudServicio())->pedir($ana, $empresa, 'Pasajes a Temuco', '12000', (int) $categoria['id']);
+        $pedido = (new SolicitudServicio())->pedir($ana, $empresa, 'Pasajes a Temuco', '12000', (int) $categoria['id'], 'Pasajes de ida a Temuco');
         $this->assertSame('en_aceptacion', $pedido['solicitud']['estado']);
 
         $panel = $this->withSession(['usuario_id' => $luis['id']])->get('panel');

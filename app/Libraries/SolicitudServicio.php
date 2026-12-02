@@ -19,22 +19,33 @@ class SolicitudServicio
      *
      * @return array{ok: bool, errores: list<string>, solicitud?: array<string, mixed>}
      */
-    public function pedir(array $usuario, array $empresa, string $motivo, string $montoTexto, int $categoriaId): array
+    public function pedir(array $usuario, array $empresa, string $motivo, string $montoTexto, int $categoriaId = 0, string $descripcion = ''): array
     {
         if (! Planes::esRendidor($usuario)) {
             return ['ok' => false, 'errores' => [Planes::SIN_MARCA]];
         }
         $motivo = trim($motivo);
+        $descripcion = trim($descripcion);
         $monto  = Montos::parse($montoTexto);
-        $categoria = model(CategoriaModel::class)->find($categoriaId);
         if ($motivo === '' || strlen($motivo) > 180) {
             return ['ok' => false, 'errores' => ['Escribe el motivo del fondo.']];
+        }
+        if ($descripcion === '') {
+            return ['ok' => false, 'errores' => ['Escribe la descripción del fondo.']];
+        }
+        if (mb_strlen($descripcion) > 100) {
+            return ['ok' => false, 'errores' => ['La descripción admite hasta 100 caracteres.']];
         }
         if ($monto === null || $monto <= 0) {
             return ['ok' => false, 'errores' => ['El monto tiene que ser mayor que cero.']];
         }
-        if (! is_array($categoria) || (int) $categoria['empresa_id'] !== (int) $empresa['id'] || (int) $categoria['activa'] !== 1) {
-            return ['ok' => false, 'errores' => ['Elige un gasto activo de la empresa.']];
+        if ($categoriaId > 0) {
+            $categoria = model(CategoriaModel::class)->find($categoriaId);
+            if (! is_array($categoria) || (int) $categoria['empresa_id'] !== (int) $empresa['id'] || (int) $categoria['activa'] !== 1) {
+                return ['ok' => false, 'errores' => ['Elige un gasto activo de la empresa.']];
+            }
+        } else {
+            $categoriaId = 0;
         }
 
         $ahora    = date('Y-m-d H:i:s');
@@ -52,6 +63,7 @@ class SolicitudServicio
             'usuario_id'       => (int) $usuario['id'],
             'categoria_id'     => $categoriaId,
             'motivo'           => $motivo,
+            'descripcion'      => $descripcion,
             'monto'            => $monto,
             'moneda'           => (string) (Paises::pais((string) $empresa['pais'])['moneda'] ?? 'USD'),
             'estado'           => $estado,
@@ -272,7 +284,7 @@ class SolicitudServicio
         if ((int) ($empresa['detener_monto'] ?? 1) === 1 && $maximo > 0 && $monto > $maximo) {
             return 'Supera el monto máximo de una rendición.';
         }
-        if ((int) ($empresa['detener_tipo'] ?? 1) === 1 && ! ParametrosBase::aceptado((int) $empresa['id'], (int) $usuario['id'], $categoriaId)) {
+        if ($categoriaId > 0 && (int) ($empresa['detener_tipo'] ?? 1) === 1 && ! ParametrosBase::aceptado((int) $empresa['id'], (int) $usuario['id'], $categoriaId)) {
             return 'Ese gasto no está permitido para esta persona.';
         }
         if ((int) ($empresa['detener_habilitacion'] ?? 1) === 1 && (int) $usuario['activo'] !== 1) {
