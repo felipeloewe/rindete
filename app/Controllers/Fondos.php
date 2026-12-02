@@ -251,6 +251,7 @@ class Fondos extends BaseController
             (string) $this->request->getPost('motivo'),
             (string) $this->request->getPost('monto'),
             (int) $this->request->getPost('categoria_id'),
+            (string) $this->request->getPost('descripcion'),
         );
         if (! $resultado['ok']) {
             return redirect()->to('/fondos/nueva')->withInput()->with('errores', $resultado['errores']);
@@ -266,7 +267,8 @@ class Fondos extends BaseController
         if ($solicitud === null || $usuario === null) {
             return redirect()->to('/fondos')->with('error', 'No encontramos esa solicitud.');
         }
-        $categoria = model(CategoriaModel::class)->find($solicitud['categoria_id']);
+        $categoriaId = (int) ($solicitud['categoria_id'] ?? 0);
+        $categoria = $categoriaId > 0 ? model(CategoriaModel::class)->find($categoriaId) : null;
         $fondo = model(FondoModel::class)->where('solicitud_id', $solicitud['id'])->first();
         $pasos = db_connect()->table('solicitud_pasos')->where('solicitud_id', $solicitud['id'])->orderBy('id', 'ASC')->get()->getResultArray();
 
