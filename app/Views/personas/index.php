@@ -6,7 +6,7 @@
 <header class="pagina">
     <div>
         <h1>Usuarios</h1>
-        <p>Caben <?= esc((string) $cupo) ?> personas que rinden. El administrador y el tesorero no ocupan cupo, salvo que también rindan.<?php if ($global) : ?> La cuenta Global66 de cada persona es opcional.<?php else : ?> Para anotar la cuenta Global66 de una persona, habilítala antes en Integraciones.<?php endif ?></p>
+        <p>Caben <?= esc((string) $cupo) ?> personas que rinden. El administrador y el tesorero no ocupan cupo, salvo que también rindan.<?php if ($global && ! empty($apiLista)) : ?> La API de Global66 está validada. Al asignar la billetera, Global66 la confirma.<?php elseif ($global) : ?> Antes de asignar una tarjeta, valida la API de Global66 en Integraciones.<?php else : ?> Para anotar la cuenta Global66 de una persona, habilítala antes en Integraciones.<?php endif ?></p>
     </div>
 </header>
 <p class="bloque"><?= esc((string) $usadas) ?> de <?= esc((string) $cupo) ?> usuarios.</p>
@@ -81,7 +81,7 @@
         <p><?= esc($persona['email']) ?><?= ($persona['telefono'] ?? '') !== '' ? ' · envía desde ' . esc($persona['telefono']) : '' ?><?= ($persona['id_fiscal'] ?? '') !== '' && $persona['id_fiscal'] !== null ? ' · ' . esc($persona['id_fiscal']) : '' ?></p>
         <?php $cuenta = $cuentas[(int) $persona['id']] ?? null; ?>
         <?php if (is_array($cuenta)) : ?>
-            <p>Cuenta Global66 <?= esc((string) $cuenta['referencia']) ?> · billetera <?= esc((string) $cuenta['billetera']) ?></p>
+            <p>Cuenta Global66 <?= esc((string) $cuenta['referencia']) ?> · billetera <?= esc((string) $cuenta['billetera']) ?><?= (int) ($cuenta['validada'] ?? 0) === 1 ? ' · validada' : ' · sin validar' ?></p>
         <?php endif ?>
         <form method="post" action="<?= base_url('personas/' . $persona['id']) ?>">
             <?= csrf_field() ?>

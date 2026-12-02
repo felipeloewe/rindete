@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Libraries\Global66Cuenta;
 use App\Libraries\NominaFondos;
 use App\Libraries\PersonaServicio;
+use App\Libraries\SolicitudServicio;
 use App\Libraries\TrazadorMedios;
 use App\Models\CategoriaModel;
 use App\Models\EmpresaModel;
@@ -55,6 +57,7 @@ final class CuentaGlobalTest extends CIUnitTestCase
         ]);
         $this->assertTrue($alta['ok'], implode(' ', $alta['errores']));
         $luis = model(UsuarioModel::class)->porEmail('luis@acme.test');
+        $this->apiValidada((int) $ana['id']);
 
         $this->withSession(['usuario_id' => $ana['id']]);
         $seguridad = service('security');
@@ -66,6 +69,7 @@ final class CuentaGlobalTest extends CIUnitTestCase
             'global_billetera' => '111',
             $seguridad->getTokenName() => $seguridad->getHash(),
         ])->assertSessionHas('ok', 'Datos de la persona guardados.');
+        $this->assertSame(1, (int) model(TarjetaModel::class)->where('billetera', '111')->first()['validada']);
         $seguridad = service('security');
         $this->post('personas/' . $luis['id'], [
             'id_fiscal'        => '11.111.111-1',
@@ -205,6 +209,7 @@ final class CuentaGlobalTest extends CIUnitTestCase
         ]);
         $ana = model(UsuarioModel::class)->porEmail('ana@acme.test');
         $empresa = model(EmpresaModel::class)->find($ana['empresa_id']);
+        $this->apiValidada((int) $ana['id']);
         $this->withSession(['usuario_id' => $ana['id']]);
         $seguridad = service('security');
         $this->post('personas/' . $ana['id'], [
@@ -361,5 +366,171 @@ final class CuentaGlobalTest extends CIUnitTestCase
         $rechazo->assertSessionHas('error', 'Elige un fondo abierto con saldo para este cargo.');
         $this->assertEquals(11000, model(FondoModel::class)->find($fondo['id'])['saldo']);
         $this->assertSame('por_rendir', db_connect()->table('movimientos_medio')->where('id', $exceso['id'])->get()->getRowArray()['estado']);
+    }
+
+    public function testLaTarjetaValidadaDejaEntregarPorTdGlobal(): void
+    {
+        $seguridad = service('security');
+        $this->post('registro', [
+            'pais'      => 'CL',
+            'empresa'   => 'Acme SpA',
+            'id_fiscal' => '12.345.678-5',
+            'nombre'    => 'Ana Pérez',
+            'email'     => 'ana@acme.test',
+            'password'  => 'clave-segura',
+            'acepta_politica' => '1',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $ana = model(UsuarioModel::class)->porEmail('ana@acme.test');
+        model(UsuarioModel::class)->update($ana['id'], ['rinde' => 1]);
+        $ana = model(UsuarioModel::class)->find($ana['id']);
+        model(EmpresaModel::class)->update($ana['empresa_id'], ['monto_maximo_rendicion' => 20000]);
+        $empresa = model(EmpresaModel::class)->find($ana['empresa_id']);
+        $pedido = (new SolicitudServicio())->pedir($ana, $empresa, 'Fondo de diciembre', '15000', 0, 'Caja de la TD Global');
+        $this->assertTrue($pedido['ok'], implode(' ', $pedido['errores']));
+        $this->assertSame('aceptada', $pedido['solicitud']['estado']);
+
+        $seguridad = service('security');
+        $sinTarjeta = $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/medio', [
+            'medio' => 'global',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $sinTarjeta->assertSessionHas('errores', ['La tarjeta TD Global de esta persona no está validada. Se valida al asignarla en Usuarios.']);
+        $ficha = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/' . $pedido['solicitud']['id']);
+        $ficha->assertSee('La TD Global queda disponible cuando la tarjeta de esta persona está validada en Usuarios.');
+
+        $seguridad = service('security');
+        $sinApi = $this->withSession(['usuario_id' => $ana['id']])->post('personas/' . $ana['id'], [
+            'id_fiscal'        => '12.345.678-5',
+            'global_cliente'   => '2000000584',
+            'global_billetera' => '111',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $sinApi->assertSessionHas('errores', ['Primero valida la API de Global66 en Integraciones.']);
+        $this->assertSame(0, model(TarjetaModel::class)->where('emisor', 'global66')->countAllResults());
+
+        $this->apiConMovimiento((int) $ana['id']);
+        $this->assertSame((int) $empresa['id'], session('global_api'));
+        $seguridad = service('security');
+        $ajena = $this->withSession(['usuario_id' => $ana['id']])->post('personas/' . $ana['id'], [
+            'id_fiscal'        => '12.345.678-5',
+            'global_cliente'   => '2000000584',
+            'global_billetera' => '999',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $ajena->assertSessionHas('errores', ['Global66 no reconoce esa billetera.']);
+        $this->assertSame(0, model(TarjetaModel::class)->where('emisor', 'global66')->countAllResults());
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('personas/' . $ana['id'], [
+            'id_fiscal'        => '12.345.678-5',
+            'global_cliente'   => '2000000584',
+            'global_billetera' => '111',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Datos de la persona guardados.');
+        $tarjeta = model(TarjetaModel::class)->where('billetera', '111')->first();
+        $this->assertSame(1, (int) $tarjeta['validada']);
+        $usuarios = $this->withSession(['usuario_id' => $ana['id']])->get('personas');
+        $usuarios->assertSee('La API de Global66 está validada.');
+        $usuarios->assertSee('validada');
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/medio', [
+            'medio' => 'global',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Modalidad elegida. Falta ratificar la entrega.');
+        $lista = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/' . $pedido['solicitud']['id']);
+        $lista->assertSee('La tarjeta TD Global de esta persona está validada.');
+        $this->assertSame('aceptada', model(SolicitudModel::class)->find($pedido['solicitud']['id'])['estado']);
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/ratificar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Entrega ratificada. La API confirmó el abono en la TD Global.');
+        $fondo = model(FondoModel::class)->where('solicitud_id', $pedido['solicitud']['id'])->first();
+        $this->assertSame('global', $fondo['medio']);
+        $this->assertSame(1, (int) $fondo['en_cuenta']);
+        $this->assertSame('TRK-API', (string) $fondo['track_id']);
+        $this->assertSame('entregada', model(SolicitudModel::class)->find($pedido['solicitud']['id'])['estado']);
+        $this->assertSame('en_cuenta', db_connect()->table('movimientos_medio')->where('externo_id', 'g66-mov-34567687')->get()->getRowArray()['estado']);
+    }
+
+    protected function tearDown(): void
+    {
+        \Config\Services::resetSingle('global66');
+        parent::tearDown();
+    }
+
+    private function apiValidada(int $usuarioId): void
+    {
+        $this->conectarApi($usuarioId, static function (string $metodo, string $ruta, ?string $cuerpo, ?string $token): array {
+            unset($metodo, $cuerpo, $token);
+            if ($ruta === '/b2b/auth') {
+                return ['codigo' => 200, 'json' => ['token' => 'tok-sesion']];
+            }
+            if ($ruta === '/b2b/accounts') {
+                return ['codigo' => 200, 'json' => ['accounts' => [['walletId' => 164926, 'currency' => 'CLP']]]];
+            }
+            if (str_starts_with($ruta, '/b2b/movements/')) {
+                return ['codigo' => 200, 'json' => ['movements' => [], 'totalPages' => 1]];
+            }
+
+            return ['codigo' => 404, 'json' => null];
+        });
+    }
+
+    private function apiConMovimiento(int $usuarioId): void
+    {
+        $this->conectarApi($usuarioId, static function (string $metodo, string $ruta, ?string $cuerpo, ?string $token): array {
+            unset($metodo, $cuerpo, $token);
+            if ($ruta === '/b2b/auth') {
+                return ['codigo' => 200, 'json' => ['token' => 'tok-sesion']];
+            }
+            if ($ruta === '/b2b/accounts') {
+                return ['codigo' => 200, 'json' => ['accounts' => [['walletId' => 164926, 'currency' => 'CLP']]]];
+            }
+            if (preg_match('#^/b2b/movements/999#', $ruta) === 1) {
+                return ['codigo' => 404, 'json' => null];
+            }
+            if (str_starts_with($ruta, '/b2b/movements/')) {
+                return ['codigo' => 200, 'json' => [
+                    'movements'  => [[
+                        'id'           => 34567687,
+                        'trackId'      => 'TRK-API',
+                        'amount'       => 15000,
+                        'status'       => 'PAID',
+                        'type'         => 'PAY_IN',
+                        'typeMovement' => 'DEPOSIT',
+                        'currencyCode' => 'CLP',
+                        'date'         => date('c'),
+                    ]],
+                    'totalPages' => 1,
+                ]];
+            }
+
+            return ['codigo' => 404, 'json' => null];
+        });
+    }
+
+    /**
+     * @param callable(string, string, ?string, ?string): array{codigo: int, json: ?array} $transporte
+     */
+    private function conectarApi(int $usuarioId, callable $transporte): void
+    {
+        \Config\Services::injectMock('global66', new Global66Cuenta($transporte));
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $usuarioId])->post('parametros/medios', [
+            'proveedor'     => 'global66',
+            'secreto'       => 'clave-global',
+            'credencial'    => 'Nomina',
+            'client_id'     => 'cliente-publico',
+            'client_secret' => 'secreto-publico',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Conexión de Global66 guardada.');
+        $medio = model(MedioModel::class)->where('proveedor', 'global66')->where('empresa_id', model(UsuarioModel::class)->find($usuarioId)['empresa_id'])->first();
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $usuarioId])->post('parametros/medios/' . $medio['id'] . '/probar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'La API de Global66 quedó validada para esta empresa. Cuentas: CLP 164926.');
     }
 }

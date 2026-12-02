@@ -63,6 +63,7 @@ class CuentaGlobal
             'exclusiva'   => 1,
             'personal'    => 0,
             'activa'      => 1,
+            'validada'    => 1,
             'emisor'      => 'global66',
         ];
         if (is_array($actual)) {
@@ -86,6 +87,108 @@ class CuentaGlobal
                 'usuario_id' => $usuarioId,
             ]);
         }
+    }
+
+    /**
+     * La empresa ya validó la API y Global66 reconoce esta billetera.
+     *
+     * @return array{ok: bool, errores: list<string>}
+     */
+    public function validarContraApi(int $empresaId, string $billetera): array
+    {
+        $conexion = new MediosConexion();
+        $medio = $conexion->de($empresaId, 'global66');
+        if (! $conexion->validada($medio)) {
+            return ['ok' => false, 'errores' => ['Primero valida la API de Global66 en Integraciones.']];
+        }
+        $token = $conexion->tokenConsulta(is_array($medio) ? $medio : []);
+        if ($token === '') {
+            return ['ok' => false, 'errores' => ['Primero valida la API de Global66 en Integraciones.']];
+        }
+        $consulta = service('global66')->consultar($token, $billetera);
+        if (! $consulta['ok']) {
+            return ['ok' => false, 'errores' => ['Global66 no reconoce esa billetera.']];
+        }
+
+        return ['ok' => true, 'errores' => []];
+    }
+
+    public function estaValidada(int $empresaId, int $usuarioId): bool
+    {
+        $tarjeta = $this->de($empresaId, $usuarioId);
+
+        return is_array($tarjeta)
+            && (int) ($tarjeta['validada'] ?? 0) === 1
+            && trim((string) ($tarjeta['billetera'] ?? '')) !== '';
+    }
+
+    /**
+     * El abono pagado, del mismo monto, confirma el fondo abierto.
+     *
+     * @param list<array<string, mixed>> $movimientos
+     */
+    public function marcarSiLlego(int $empresaId, int $usuarioId, float $monto, string $moneda, array $movimientos): ?int
+    {
+        $calce = $this->abonoQueCalza($movimientos, $monto, $moneda, $this->tracksUsados($empresaId));
+        if ($calce === null) {
+            return null;
+        }
+        $fondoId = $this->confirmarLlegada($empresaId, $usuarioId, $monto, $moneda, $calce['track']);
+        if ($fondoId === null) {
+            return null;
+        }
+        db_connect()->table('movimientos_medio')
+            ->where('empresa_id', $empresaId)
+            ->where('proveedor', 'global66')
+            ->where('externo_id', 'g66-mov-' . $calce['movimiento'])
+            ->update(['estado' => 'en_cuenta', 'fondo_id' => $fondoId]);
+
+        return $fondoId;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $movimientos
+     * @param array<string, true>        $usados
+     *
+     * @return array{track: string, movimiento: string}|null
+     */
+    public function abonoQueCalza(array $movimientos, float $monto, string $moneda, array $usados): ?array
+    {
+        $moneda = strtoupper(substr(trim($moneda), 0, 3));
+        foreach ($movimientos as $movimiento) {
+            if (! is_array($movimiento) || ! isset($movimiento['id'])) {
+                continue;
+            }
+            $tipo = strtoupper((string) ($movimiento['type'] ?? ''));
+            $clase = strtoupper((string) ($movimiento['typeMovement'] ?? ''));
+            $categoria = strtoupper((string) ($movimiento['category'] ?? ''));
+            if ($clase !== 'DEPOSIT' && $categoria !== 'PAY_IN') {
+                continue;
+            }
+            if (str_contains($tipo, 'FEE') || $tipo === 'GMF_FEE' || $tipo === 'EXCHANGE') {
+                continue;
+            }
+            if (strtoupper((string) ($movimiento['status'] ?? '')) !== 'PAID') {
+                continue;
+            }
+            $valor = abs((float) ($movimiento['amount'] ?? 0));
+            $codigo = strtoupper(substr(trim((string) ($movimiento['currencyCode'] ?? 'CLP')), 0, 3));
+            if ($valor < 0.009 || abs($valor - $monto) >= 0.009 || $codigo !== $moneda) {
+                continue;
+            }
+            $id = trim((string) $movimiento['id']);
+            $track = trim((string) ($movimiento['trackId'] ?? ''));
+            if ($track === '') {
+                $track = $id;
+            }
+            if ($id === '' || isset($usados[$track]) || isset($usados[$id])) {
+                continue;
+            }
+
+            return ['track' => mb_substr($track, 0, 80), 'movimiento' => $id];
+        }
+
+        return null;
     }
 
     /**
@@ -207,6 +310,34 @@ class CuentaGlobal
         }
 
         return $cuentas;
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function tracksUsados(int $empresaId): array
+    {
+        $usados = [];
+        foreach (db_connect()->table('nomina_lineas')->select('nomina_lineas.track_id')->join('nominas', 'nominas.id = nomina_lineas.nomina_id')->where('nominas.empresa_id', $empresaId)->get()->getResultArray() as $fila) {
+            $track = trim((string) ($fila['track_id'] ?? ''));
+            if ($track !== '') {
+                $usados[$track] = true;
+            }
+        }
+        foreach (db_connect()->table('movimientos_medio')->select('externo_id')->where('empresa_id', $empresaId)->where('proveedor', 'global66')->where('estado', 'en_cuenta')->get()->getResultArray() as $fila) {
+            $externo = (string) ($fila['externo_id'] ?? '');
+            if (str_starts_with($externo, 'g66-mov-')) {
+                $usados[substr($externo, 8)] = true;
+            }
+        }
+        foreach (model(FondoModel::class)->where('empresa_id', $empresaId)->where('en_cuenta', 1)->findAll() as $fondo) {
+            $track = trim((string) ($fondo['track_id'] ?? ''));
+            if ($track !== '') {
+                $usados[$track] = true;
+            }
+        }
+
+        return $usados;
     }
 
     /**

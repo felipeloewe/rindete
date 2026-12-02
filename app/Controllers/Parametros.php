@@ -6,7 +6,6 @@ namespace App\Controllers;
 
 use App\Libraries\ConexionErp;
 use App\Libraries\GastoServicio;
-use App\Libraries\Global66Cuenta;
 use App\Libraries\MediosConexion;
 use App\Libraries\Modulos;
 use App\Libraries\Montos;
@@ -563,7 +562,7 @@ class Parametros extends BaseController
         if ($token === '') {
             return redirect()->to('/parametros/tarjetas')->with('error', 'Pega el token de consulta de Global66 para traer los movimientos de la cuenta.');
         }
-        $consulta = (new Global66Cuenta())->consultar($token, (string) $tarjeta['billetera']);
+        $consulta = service('global66')->consultar($token, (string) $tarjeta['billetera']);
         if (! $consulta['ok']) {
             return redirect()->to('/parametros/tarjetas')->with('error', $consulta['errores'][0]);
         }
@@ -595,6 +594,9 @@ class Parametros extends BaseController
             return redirect()->to('/parametros/medios')->with('error', $resultado['errores'][0]);
         }
         $nombre = MediosConexion::PROVEEDORES[$proveedor] ?? 'El medio';
+        if ($proveedor === 'global66') {
+            session()->remove('global_api');
+        }
 
         return redirect()->to('/parametros/medios')->with('ok', 'Conexión de ' . $nombre . ' guardada.');
     }
@@ -610,18 +612,23 @@ class Parametros extends BaseController
             return redirect()->to('/parametros/medios')->with('error', 'Esa conexión no es de Global66.');
         }
         $conexion = new MediosConexion();
-        $prueba = (new Global66Cuenta())->probar((string) ($medio['client_id'] ?? ''), $conexion->clientSecret($medio));
+        $prueba = service('global66')->probar((string) ($medio['client_id'] ?? ''), $conexion->clientSecret($medio));
         if (! $prueba['ok']) {
+            model(MedioModel::class)->update($medio['id'], ['api_validada' => null]);
+            session()->remove('global_api');
+
             return redirect()->to('/parametros/medios')->with('error', $prueba['errores'][0]);
         }
         $conexion->guardarConsulta((int) $medio['id'], $prueba['token']);
+        $conexion->marcarValidada((int) $medio['id']);
+        session()->set('global_api', (int) $empresa['id']);
         $partes = [];
         foreach ($prueba['cuentas'] as $cuenta) {
             $partes[] = trim($cuenta['currency'] . ' ' . $cuenta['walletId']);
         }
         $texto = $partes === []
-            ? 'Global66 aceptó la credencial y no tiene cuentas activas.'
-            : 'Global66 aceptó la credencial. Cuentas: ' . implode(', ', array_slice($partes, 0, 6)) . '.';
+            ? 'La API de Global66 quedó validada para esta empresa. No tiene cuentas activas.'
+            : 'La API de Global66 quedó validada para esta empresa. Cuentas: ' . implode(', ', array_slice($partes, 0, 6)) . '.';
 
         return redirect()->to('/parametros/medios')->with('ok', $texto);
     }

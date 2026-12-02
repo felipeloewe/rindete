@@ -27,6 +27,7 @@ class Personas extends BaseController
         $cupo     = (int) ($empresa['cupo_usuarios'] ?? Planes::USUARIOS);
         $usadas   = Planes::rendidores((int) $empresa['id']);
         $pais     = Paises::pais((string) $empresa['pais']);
+        $medio    = (new MediosConexion())->de((int) $empresa['id'], 'global66');
 
         return view('personas/index', [
             'personas'   => $personas,
@@ -39,7 +40,8 @@ class Personas extends BaseController
             'chile'      => (string) $empresa['pais'] === 'CL',
             'grupos'     => BancosChile::grupos(),
             'cuentas'    => (new CuentaGlobal())->delEmpresa((int) $empresa['id']),
-            'global'     => (new MediosConexion())->de((int) $empresa['id'], 'global66') !== null,
+            'global'     => $medio !== null,
+            'apiLista'   => (new MediosConexion())->validada($medio),
         ]);
     }
 
@@ -51,9 +53,16 @@ class Personas extends BaseController
         }
 
         $post = $this->request->getPost() ?? [];
-        $cuenta = (new CuentaGlobal())->revisar((int) $empresa['id'], 0, $post);
+        $cuentas = new CuentaGlobal();
+        $cuenta = $cuentas->revisar((int) $empresa['id'], 0, $post);
         if (! $cuenta['ok']) {
             return redirect()->to('/personas')->with('errores', $cuenta['errores'])->withInput();
+        }
+        if ($cuenta['aplica']) {
+            $viva = $cuentas->validarContraApi((int) $empresa['id'], $cuenta['billetera']);
+            if (! $viva['ok']) {
+                return redirect()->to('/personas')->with('errores', $viva['errores'])->withInput();
+            }
         }
         $resultado = (new PersonaServicio())->crear($empresa, $post);
         if (! $resultado['ok']) {
@@ -78,9 +87,16 @@ class Personas extends BaseController
             return redirect()->to('/personas')->with('error', 'No encontramos a esa persona.');
         }
         $post = $this->request->getPost() ?? [];
-        $cuenta = (new CuentaGlobal())->revisar((int) $empresa['id'], $id, $post);
+        $cuentas = new CuentaGlobal();
+        $cuenta = $cuentas->revisar((int) $empresa['id'], $id, $post);
         if (! $cuenta['ok']) {
             return redirect()->to('/personas')->with('errores', $cuenta['errores']);
+        }
+        if ($cuenta['aplica']) {
+            $viva = $cuentas->validarContraApi((int) $empresa['id'], $cuenta['billetera']);
+            if (! $viva['ok']) {
+                return redirect()->to('/personas')->with('errores', $viva['errores']);
+            }
         }
         $resultado = (new PersonaServicio())->guardar($usuario, $persona, $post);
         if (! $resultado['ok']) {

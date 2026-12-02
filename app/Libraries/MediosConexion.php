@@ -48,6 +48,7 @@ class MediosConexion
         $datos = [
             'secreto'        => $cifrado,
             'token_consulta' => $consulta,
+            'api_validada'   => null,
             'vigente'        => 1,
         ];
         if ($api['aplica']) {
@@ -123,6 +124,19 @@ class MediosConexion
     public function clientSecret(array $medio): string
     {
         return $this->leer((string) ($medio['client_secret'] ?? ''));
+    }
+
+    /**
+     * @param array<string, mixed>|null $medio
+     */
+    public function validada(?array $medio): bool
+    {
+        return is_array($medio) && trim((string) ($medio['api_validada'] ?? '')) !== '';
+    }
+
+    public function marcarValidada(int $id): void
+    {
+        model(MedioModel::class)->update($id, ['api_validada' => date('Y-m-d H:i:s')]);
     }
 
     public function guardarConsulta(int $id, string $token): void

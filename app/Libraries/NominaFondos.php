@@ -509,41 +509,7 @@ class NominaFondos
      */
     private function abonoQueCalza(array $movimientos, float $monto, string $moneda, array $usados): ?array
     {
-        $moneda = strtoupper(substr(trim($moneda), 0, 3));
-        foreach ($movimientos as $movimiento) {
-            if (! is_array($movimiento) || ! isset($movimiento['id'])) {
-                continue;
-            }
-            $tipo = strtoupper((string) ($movimiento['type'] ?? ''));
-            $clase = strtoupper((string) ($movimiento['typeMovement'] ?? ''));
-            $categoria = strtoupper((string) ($movimiento['category'] ?? ''));
-            if ($clase !== 'DEPOSIT' && $categoria !== 'PAY_IN') {
-                continue;
-            }
-            if (str_contains($tipo, 'FEE') || $tipo === 'GMF_FEE' || $tipo === 'EXCHANGE') {
-                continue;
-            }
-            if (strtoupper((string) ($movimiento['status'] ?? '')) !== 'PAID') {
-                continue;
-            }
-            $valor = abs((float) ($movimiento['amount'] ?? 0));
-            $codigo = strtoupper(substr(trim((string) ($movimiento['currencyCode'] ?? 'CLP')), 0, 3));
-            if ($valor < 0.009 || abs($valor - $monto) >= 0.009 || $codigo !== $moneda) {
-                continue;
-            }
-            $id = trim((string) $movimiento['id']);
-            $track = trim((string) ($movimiento['trackId'] ?? ''));
-            if ($track === '') {
-                $track = $id;
-            }
-            if ($id === '' || isset($usados[$track]) || isset($usados[$id])) {
-                continue;
-            }
-
-            return ['track' => mb_substr($track, 0, 80), 'movimiento' => $id];
-        }
-
-        return null;
+        return (new CuentaGlobal())->abonoQueCalza($movimientos, $monto, $moneda, $usados);
     }
 
     /**

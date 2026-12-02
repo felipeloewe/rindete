@@ -39,13 +39,16 @@
                             <?= ($medio['client_id'] ?? '') !== '' ? ' · Client ID ' . esc((string) $medio['client_id']) : '' ?>
                             <?= ($medio['client_secret'] ?? '') !== '' && $medio['client_secret'] !== null ? ' · Client Secret guardado' : '' ?>
                             <?= ($medio['token_consulta'] ?? '') !== '' && $medio['token_consulta'] !== null ? ' · token de consulta guardado' : '' ?>
+                            <?php if ((string) $medio['proveedor'] === 'global66' && (string) ($medio['client_id'] ?? '') !== '') : ?>
+                                <?= trim((string) ($medio['api_validada'] ?? '')) !== '' ? ' · API validada' : ' · API sin validar' ?>
+                            <?php endif ?>
                         </small>
                     </td>
                     <td>
                         <?php if ((string) $medio['proveedor'] === 'global66' && (string) ($medio['client_id'] ?? '') !== '') : ?>
                             <form method="post" action="<?= base_url('parametros/medios/' . $medio['id'] . '/probar') ?>">
                                 <?= csrf_field() ?>
-                                <button class="boton claro" type="submit">Probar credencial</button>
+                                <button class="boton claro" type="submit">Validar API</button>
                             </form>
                         <?php endif ?>
                         <form method="post" action="<?= base_url('parametros/medios/' . $medio['id'] . '/eliminar') ?>">

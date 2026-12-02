@@ -89,21 +89,9 @@ class Global66Cuenta
      */
     private function pagina(string $token, string $billetera, int $pagina): array
     {
-        $url = 'https://api.global66.com/business-api/b2b/movements/' . rawurlencode($billetera) . '?page=' . $pagina;
-        $canal = curl_init($url);
-        if ($canal === false) {
-            return ['ok' => false, 'errores' => ['Global66 no entregó los movimientos de la cuenta.'], 'movements' => [], 'totalPages' => 0];
-        }
-        curl_setopt_array($canal, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_HTTPHEADER     => ['Authorization: ' . $token, 'Accept: application/json'],
-        ]);
-        $cuerpo = curl_exec($canal);
-        $codigo = (int) curl_getinfo($canal, CURLINFO_HTTP_CODE);
-        curl_close($canal);
-        $json = is_string($cuerpo) ? json_decode($cuerpo, true) : null;
-        if ($codigo < 200 || $codigo >= 300 || ! is_array($json)) {
+        $respuesta = $this->enviar('GET', '/b2b/movements/' . rawurlencode($billetera) . '?page=' . $pagina, null, $token);
+        $json = $respuesta['json'];
+        if ($respuesta['codigo'] < 200 || $respuesta['codigo'] >= 300 || ! is_array($json)) {
             return ['ok' => false, 'errores' => ['Global66 no entregó los movimientos de la cuenta.'], 'movements' => [], 'totalPages' => 0];
         }
         $movements = [];

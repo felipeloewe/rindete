@@ -116,6 +116,11 @@
             <h2>Forma de entrega</h2>
             <span><?= esc(\App\Libraries\EntregaFondos::MODOS[$medioElegido] ?? 'Sin elegir') ?>. Se puede cambiar hasta ratificar.</span>
         </div>
+        <?php if (! empty($tdValidada)) : ?>
+            <p>La tarjeta TD Global de esta persona está validada.</p>
+        <?php else : ?>
+            <p>La TD Global queda disponible cuando la tarjeta de esta persona está validada en Usuarios.</p>
+        <?php endif ?>
         <div class="acciones">
             <?php foreach (\App\Libraries\EntregaFondos::MODOS as $clave => $texto) : ?>
                 <?php if (! \App\Libraries\EntregaFondos::permite($persona ?? [], $clave)) continue; ?>

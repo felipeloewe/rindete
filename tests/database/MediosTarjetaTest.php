@@ -208,7 +208,8 @@ final class MediosTarjetaTest extends CIUnitTestCase
         $pagina->assertSee('cliente-publico-ada9');
         $pagina->assertSee('Nomina de prueba');
         $pagina->assertSee('Client Secret guardado');
-        $pagina->assertSee('Probar credencial');
+        $pagina->assertSee('Validar API');
+        $pagina->assertSee('API sin validar');
         $pagina->assertDontSee($secreto);
 
         $medio = model(MedioModel::class)->where('proveedor', 'global66')->first();

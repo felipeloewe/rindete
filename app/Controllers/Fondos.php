@@ -7,7 +7,6 @@ namespace App\Controllers;
 use App\Libraries\BancosChile;
 use App\Libraries\CuentaGlobal;
 use App\Libraries\EntregaFondos;
-use App\Libraries\Global66Cuenta;
 use App\Libraries\MediosConexion;
 use App\Libraries\Planes;
 use App\Libraries\Roles;
@@ -242,7 +241,7 @@ class Fondos extends BaseController
         $porBilletera = [];
         $trazador = new TrazadorMedios();
         foreach (array_keys($billeteras) as $billetera) {
-            $consulta = (new Global66Cuenta())->consultar($token, $billetera);
+            $consulta = service('global66')->consultar($token, $billetera);
             if (! $consulta['ok']) {
                 return redirect()->to($vuelta)->with('error', $consulta['errores'][0]);
             }
@@ -336,6 +335,7 @@ class Fondos extends BaseController
             'puedeRendir'    => Planes::esRendidor($usuario),
             'persona'        => is_array($persona) ? $persona : $usuario,
             'limite'         => EntregaFondos::limite(is_array($persona) ? $persona : $usuario, $empresa),
+            'tdValidada'     => (new CuentaGlobal())->estaValidada((int) $empresa['id'], (int) $solicitud['usuario_id']),
         ]);
     }
 
@@ -414,16 +414,21 @@ class Fondos extends BaseController
         if (! isset(EntregaFondos::MODOS[$medio])) {
             return redirect()->to('/fondos/' . $id)->with('errores', ['Elige la modalidad antes de ratificar la entrega.']);
         }
+        if ($medio === 'global' && ! (new CuentaGlobal())->estaValidada((int) $empresa['id'], (int) $solicitud['usuario_id'])) {
+            return redirect()->to('/fondos/' . $id)->with('errores', ['La tarjeta TD Global de esta persona no está validada. Se valida al asignarla en Usuarios.']);
+        }
         $resultado = (new SolicitudServicio())->entregar($solicitud, $usuario, $medio);
         if (! $resultado['ok']) {
             return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
         }
+        $confirmada = $medio === 'global' && $this->confirmarGlobal($empresa, (int) $solicitud['usuario_id'], (float) $solicitud['monto'], (string) $solicitud['moneda']);
         if ($medio === 'global') {
-            $this->confirmarGlobal($empresa, (int) $solicitud['usuario_id'], (float) $solicitud['monto'], (string) $solicitud['moneda']);
+            $texto = $confirmada
+                ? 'Entrega ratificada. La API confirmó el abono en la TD Global.'
+                : 'Entrega ratificada por TD Global. El check verde aparece cuando la API confirma el abono.';
+        } else {
+            $texto = 'Entrega en mano ratificada. Ya se puede rendir el fondo.';
         }
-        $texto = $medio === 'global'
-            ? 'Entrega ratificada por TD Global. El check verde aparece cuando la API confirma el abono.'
-            : 'Entrega en mano ratificada. Ya se puede rendir el fondo.';
 
         return redirect()->to('/fondos/' . $id)->with('ok', $texto);
     }
@@ -682,7 +687,7 @@ class Fondos extends BaseController
     /**
      * @param array<string, mixed> $empresa
      */
-    private function confirmarGlobal(array $empresa, int $usuarioId, float $monto, string $moneda): void
+    private function confirmarGlobal(array $empresa, int $usuarioId, float $monto, string $moneda): bool
     {
         $tarjeta = model(TarjetaModel::class)
             ->where('empresa_id', $empresa['id'])
@@ -690,23 +695,24 @@ class Fondos extends BaseController
             ->where('titular_id', $usuarioId)
             ->where('activa', 1)
             ->first();
-        if (! is_array($tarjeta) || (string) $tarjeta['billetera'] === '') {
-            return;
+        if (! is_array($tarjeta) || (string) $tarjeta['billetera'] === '' || (int) ($tarjeta['validada'] ?? 0) !== 1) {
+            return false;
         }
         $medio = (new MediosConexion())->de((int) $empresa['id'], 'global66');
-        if ($medio === null) {
-            return;
+        if ($medio === null || ! (new MediosConexion())->validada($medio)) {
+            return false;
         }
         $token = (new MediosConexion())->tokenConsulta($medio);
         if ($token === '') {
-            return;
+            return false;
         }
-        $consulta = (new Global66Cuenta())->consultar($token, (string) $tarjeta['billetera']);
+        $consulta = service('global66')->consultar($token, (string) $tarjeta['billetera']);
         if (! $consulta['ok']) {
-            return;
+            return false;
         }
         (new TrazadorMedios())->incorporar((int) $empresa['id'], (int) $tarjeta['id'], $consulta['movements']);
-        (new CuentaGlobal())->confirmarLlegada((int) $empresa['id'], $usuarioId, $monto, $moneda, '');
+
+        return (new CuentaGlobal())->marcarSiLlego((int) $empresa['id'], $usuarioId, $monto, $moneda, $consulta['movements']) !== null;
     }
 
     /**

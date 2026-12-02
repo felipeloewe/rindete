@@ -268,6 +268,9 @@ class SolicitudServicio
         if (! is_array($persona) || ! EntregaFondos::permite($persona, $medio)) {
             return ['ok' => false, 'errores' => ['Esa modalidad está bloqueada para esta persona.']];
         }
+        if ($medio === 'global' && ! (new CuentaGlobal())->estaValidada((int) $solicitud['empresa_id'], (int) $solicitud['usuario_id'])) {
+            return ['ok' => false, 'errores' => ['La tarjeta TD Global de esta persona no está validada. Se valida al asignarla en Usuarios.']];
+        }
         $cerrada = $this->nominaCerrada((int) $solicitud['id']);
         if ($cerrada !== null) {
             return ['ok' => false, 'errores' => [$cerrada]];

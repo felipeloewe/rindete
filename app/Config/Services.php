@@ -19,6 +19,15 @@ use CodeIgniter\Config\BaseService;
  */
 class Services extends BaseService
 {
+    public static function global66(bool $getShared = true): \App\Libraries\Global66Cuenta
+    {
+        if ($getShared) {
+            return static::getSharedInstance('global66');
+        }
+
+        return new \App\Libraries\Global66Cuenta();
+    }
+
     /*
      * public static function example($getShared = true)
      * {
