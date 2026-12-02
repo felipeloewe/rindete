@@ -35,6 +35,7 @@ final class RegistroTest extends CIUnitTestCase
         $usuario = model(UsuarioModel::class)->porEmail('ana@acme.test');
         $this->assertIsArray($usuario);
         $this->assertSame('administrador', $usuario['rol']);
+        $this->assertSame(0, (int) $usuario['rinde']);
         $this->assertSame(\App\Libraries\PoliticaDatos::VERSION, $usuario['politica_version']);
         $this->assertSame(\App\Libraries\PoliticaDatos::VERSION, $empresa['politica_version']);
         $this->assertSame(6, model(CategoriaModel::class)->where('empresa_id', $usuario['empresa_id'])->countAllResults());
@@ -46,6 +47,27 @@ final class RegistroTest extends CIUnitTestCase
         $resultado = $this->postForm('registro', $this->datos(['acepta_politica' => '']));
         $resultado->assertRedirect();
         $this->assertSame(0, model(EmpresaModel::class)->countAllResults());
+    }
+
+    public function testElDobleRolSeEligeAlCrearLaEmpresa(): void
+    {
+        $registro = $this->get('registro');
+        $registro->assertOK();
+        $registro->assertSee('Solo administro');
+        $registro->assertSee('Administro y también rindo');
+
+        $alta = $this->postForm('registro', $this->datos(['doble_rol' => '1']));
+        $alta->assertRedirectTo(site_url('panel'));
+        $ana = model(UsuarioModel::class)->porEmail('ana@acme.test');
+        $this->assertSame(1, (int) $ana['rinde']);
+        $this->assertSame(1, \App\Libraries\Planes::rendidores((int) $ana['empresa_id']));
+
+        $fondos = $this->withSession(['usuario_id' => $ana['id']])->get('fondos');
+        $fondos->assertOK();
+        $fondos->assertSee('Pedir fondo');
+        $fondos->assertSee('Crear fondo');
+        $fondos->assertSee('id="pedir-fondo"');
+        $fondos->assertSee('id="crear-fondo"');
     }
 
     public function testCondicionesDeUsoExplicanElEfectoDeCadaLey(): void

@@ -6,7 +6,7 @@
 <header class="pagina">
     <div>
         <h1>Fondos</h1>
-        <p><?= $tesoreria ? 'Las solicitudes de toda la empresa: quién acepta, qué falta entregar y cuánto queda por rendir.' : 'Pide el dinero por rendir y sigue su aceptación.' ?></p>
+        <p><?= $tesoreria && $puedeRendir ? 'Con el doble rol se abren las dos alternativas: pides tu fondo y creas, apruebas y entregas los de la empresa.' : ($tesoreria ? 'Las solicitudes de toda la empresa: quién acepta, qué falta entregar y cuánto queda por rendir.' : 'Pide el dinero por rendir y sigue su aceptación.') ?></p>
     </div>
     <div class="lado">
         <?php if ($tesoreria) : ?>
@@ -14,56 +14,19 @@
             <a class="boton claro" href="<?= base_url('fondos/pagos') ?>">Pagos</a>
             <a class="boton claro" href="<?= base_url('fondos/nomina') ?>">Nómina</a>
         <?php endif ?>
-        <?php if ($puedeRendir || $tesoreria) : ?>
-            <button class="boton" type="button" onclick="document.getElementById('pedir-fondo').showModal()"><?= $puedeRendir ? 'Pedir fondo' : 'Crear fondo' ?></button>
+        <?php if ($puedeRendir) : ?>
+            <button class="boton" type="button" onclick="document.getElementById('pedir-fondo').showModal()">Pedir fondo</button>
+        <?php endif ?>
+        <?php if ($tesoreria) : ?>
+            <button class="boton<?= $puedeRendir ? ' claro' : '' ?>" type="button" onclick="document.getElementById('crear-fondo').showModal()">Crear fondo</button>
         <?php endif ?>
     </div>
 </header>
-<?php if ($puedeRendir || $tesoreria) : ?>
-    <dialog class="popup popup-ancho" id="pedir-fondo">
-        <h2><?= $tesoreria ? 'Pedir o crear un fondo' : 'Pedir fondo' ?></h2>
-        <p>Motivo, descripción y monto. Si supera el límite, queda en aprobación.</p>
-        <form method="post" action="<?= base_url('fondos') ?>">
-            <?= csrf_field() ?>
-            <?php if ($tesoreria) : ?>
-                <label>Persona
-                    <select name="usuario_id">
-                        <?php foreach ($personas as $persona) : ?>
-                            <option value="<?= esc((string) $persona['id']) ?>"><?= esc($persona['nombre']) ?></option>
-                        <?php endforeach ?>
-                    </select>
-                </label>
-            <?php endif ?>
-            <label>Motivo
-                <input name="motivo" required maxlength="180" placeholder="Viaje a Concepción, noviembre">
-            </label>
-            <label>Descripción larga
-                <textarea name="descripcion" required maxlength="100" rows="3" placeholder="Qué cubre este fondo"></textarea>
-                <small>Hasta 100 caracteres.</small>
-            </label>
-            <label>Monto (<?= esc($moneda) ?>)
-                <input name="monto" inputmode="decimal" required placeholder="0">
-                <?php if ($maximo > 0) : ?>
-                    <small>Tu límite es <?= esc(\App\Libraries\Montos::formato($maximo, $moneda)) ?>.</small>
-                <?php endif ?>
-            </label>
-            <details class="informate">
-                <summary>La rendición es de un solo ítem</summary>
-                <label>Gasto
-                    <select name="categoria_id">
-                        <option value="">Selecciona</option>
-                        <?php foreach ($categorias as $categoria) : ?>
-                            <option value="<?= esc($categoria['id']) ?>"><?= esc($categoria['nombre']) ?></option>
-                        <?php endforeach ?>
-                    </select>
-                </label>
-            </details>
-            <div class="acciones">
-                <button class="boton claro" type="button" onclick="document.getElementById('pedir-fondo').close()">Cancelar</button>
-                <button class="boton" type="submit">Enviar solicitud</button>
-            </div>
-        </form>
-    </dialog>
+<?php if ($puedeRendir) : ?>
+    <?= view('fondos/pedido', ['dialogo' => 'pedir-fondo', 'titulo' => 'Pedir fondo', 'paraOtro' => false, 'personas' => $personas, 'categorias' => $categorias, 'moneda' => $moneda, 'maximo' => $maximo]) ?>
+<?php endif ?>
+<?php if ($tesoreria) : ?>
+    <?= view('fondos/pedido', ['dialogo' => 'crear-fondo', 'titulo' => 'Crear fondo', 'paraOtro' => true, 'personas' => $personas, 'categorias' => $categorias, 'moneda' => $moneda, 'maximo' => $maximo]) ?>
 <?php endif ?>
 <?php if ($enAprobacion !== []) : ?>
     <section class="caja caja-admin">
@@ -151,12 +114,16 @@
         <p class="nota-caja"><a class="boton" href="<?= base_url('fondos/nomina') ?>">Armar la nómina</a> Paga a todas las personas juntas y deja cada fondo por rendir.</p>
     </section>
 <?php endif ?>
-<?php if (! $tesoreria) : ?>
+<?php if ($puedeRendir) : ?>
     <?php
         $exclusivaVista = \App\Libraries\EntregaFondos::exclusiva($entrega);
         $modoVista = \App\Libraries\EntregaFondos::modo($entrega);
+        $propios = array_values(array_filter(
+            $fondos,
+            static fn (array $fondo): bool => (int) $fondo['usuario_id'] === (int) ($entrega['id'] ?? 0),
+        ));
         $visibles = [];
-        foreach ($fondos as $fondo) {
+        foreach ($propios as $fondo) {
             $medioFondo = (string) ($fondo['medio'] ?? '');
             if ($medioFondo === '') {
                 $medioFondo = 'banco';
@@ -181,8 +148,8 @@
     </nav>
     <section class="caja">
         <div class="caja-cabeza">
-            <h2><?= esc($bolsillo === 'global' ? 'TD Global' : ($bolsillo === 'mano' ? 'Efectivo' : 'Mi banco')) ?></h2>
-            <span>Fondos entregados en esta modalidad.</span>
+            <h2><?= $tesoreria ? 'Mis fondos' : esc($bolsillo === 'global' ? 'TD Global' : ($bolsillo === 'mano' ? 'Efectivo' : 'Mi banco')) ?></h2>
+            <span><?= $tesoreria ? 'Tu saldo, aparte del control de la empresa.' : 'Fondos entregados en esta modalidad.' ?></span>
         </div>
         <?php if ($visibles === []) : ?>
             <p>No hay saldo en esta modalidad.</p>
@@ -200,7 +167,8 @@
             </table>
         <?php endif ?>
     </section>
-<?php elseif ($fondos !== []) : ?>
+<?php endif ?>
+<?php if ($tesoreria && $fondos !== []) : ?>
     <section class="caja">
         <div class="caja-cabeza">
             <h2>Por rendir</h2>

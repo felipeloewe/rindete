@@ -26,6 +26,7 @@ class Registro extends BaseController
                 'id_fiscal' => old('id_fiscal', ''),
                 'nombre'    => old('nombre', ''),
                 'email'     => old('email', ''),
+                'doble_rol' => old('doble_rol', '0'),
             ],
         ]);
     }
@@ -40,6 +41,7 @@ class Registro extends BaseController
             'email'     => (string) $this->request->getPost('email'),
             'password'        => (string) $this->request->getPost('password'),
             'acepta_politica' => (string) $this->request->getPost('acepta_politica'),
+            'doble_rol'       => (string) $this->request->getPost('doble_rol'),
         ];
         $alta = (new AltaEmpresa())->registrar($input);
         if (! $alta['ok']) {

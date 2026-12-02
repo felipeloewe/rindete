@@ -128,6 +128,9 @@ final class FondosTest extends CIUnitTestCase
         $pagina = $this->withSession(['usuario_id' => $ana['id']])->get('fondos');
         $pagina->assertOK();
         $pagina->assertSee('Pedir fondo');
+        $pagina->assertSee('Crear fondo');
+        $pagina->assertSee('Mis fondos');
+        $pagina->assertSee('Nómina');
 
         $seguridad = service('security');
         $categoria = model(CategoriaModel::class)->where('nombre', 'Alimentación')->first();

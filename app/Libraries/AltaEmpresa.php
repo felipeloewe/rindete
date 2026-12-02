@@ -10,7 +10,7 @@ use App\Models\UsuarioModel;
 class AltaEmpresa
 {
     /**
-     * @param array{pais?: string, empresa?: string, id_fiscal?: string, nombre?: string, email?: string, password?: string} $input
+     * @param array{pais?: string, empresa?: string, id_fiscal?: string, nombre?: string, email?: string, password?: string, doble_rol?: string} $input
      *
      * @return array{ok: bool, errores: list<string>, usuario?: array<string, mixed>}
      */
@@ -80,7 +80,7 @@ class AltaEmpresa
                 'rol'                         => 'administrador',
                 'activo'                      => 1,
                 'puede_rendir_sin_solicitud' => 1,
-                'rinde'                       => 0,
+                'rinde'                       => (string) ($input['doble_rol'] ?? '') === '1' ? 1 : 0,
                 'creado'                      => $ahora,
             ] + PoliticaDatos::marca(), true);
             CategoriasBase::sembrar((int) $empresaId, Paises::pais($pais)['moneda']);

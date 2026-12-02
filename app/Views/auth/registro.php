@@ -35,6 +35,18 @@
         <label>Contraseña
             <input type="password" name="password" minlength="8" required autocomplete="new-password">
         </label>
+        <fieldset class="modos">
+            <legend>Tu rol</legend>
+            <label class="cheque">
+                <input type="radio" name="doble_rol" value="0" <?= ($old['doble_rol'] ?? '0') !== '1' ? 'checked' : '' ?>>
+                Solo administro
+            </label>
+            <label class="cheque">
+                <input type="radio" name="doble_rol" value="1" <?= ($old['doble_rol'] ?? '') === '1' ? 'checked' : '' ?>>
+                Administro y también rindo
+            </label>
+        </fieldset>
+        <p>Si también rindes, ocupas uno de los 4 usuarios. En Fondos se abren las dos alternativas: pedir el tuyo y crear el de otra persona.</p>
         <?= view('politicas/apartado', ['texto' => 'Acepto las condiciones de uso y los efectos que se indican para cada ley.'], ['saveData' => false]) ?>
         <button class="boton" type="submit">Crear empresa</button>
     </form>
