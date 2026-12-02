@@ -174,9 +174,9 @@ def publish(token: str, archive: Path) -> None:
         result = api.fileop(op="trash", sourcefiles=f"public_html/app.rindete.cl/{relative}")
         print(f"trash {relative} {fileop_ok(result)}")
 
-        nombre = "rindete-ci-" + secrets.token_hex(4) + ".zip"
-        remote_zip = f"tmp/{nombre}"
-        api.upload(f"{HOME}/tmp", nombre, archive.read_bytes())
+    nombre = "rindete-ci-" + secrets.token_hex(4) + ".zip"
+    remote_zip = f"tmp/{nombre}"
+    api.upload(f"{HOME}/tmp", nombre, archive.read_bytes())
     extracted = api.fileop(op="extract", sourcefiles=remote_zip, destfiles=APP_DIR)
     print(f"extract {fileop_ok(extracted)}")
     api.fileop(op="trash", sourcefiles=remote_zip)
@@ -262,7 +262,7 @@ def migrate(api: Cpanel) -> None:
     except (KeyError, IndexError, TypeError):
         linekey = ""
     text = ""
-    for _ in range(8):
+    for _ in range(18):
         time.sleep(10)
         current = api.read(f"{HOME}/tmp", "rindete-migrate.txt")
         if current and "Migrations complete" in current:
@@ -300,14 +300,15 @@ def publish_landing(api: Cpanel) -> None:
             for path in landing.rglob("*"):
                 if path.is_file():
                     bundle.write(path, path.relative_to(landing).as_posix())
-        api.upload(f"{HOME}/tmp", "rindete-landing.zip", archive.read_bytes())
+        nombre = "rindete-landing-" + secrets.token_hex(4) + ".zip"
+        api.upload(f"{HOME}/tmp", nombre, archive.read_bytes())
     extracted = api.fileop(
         op="extract",
-        sourcefiles="tmp/rindete-landing.zip",
+        sourcefiles=f"tmp/{nombre}",
         destfiles=f"{HOME}/public_html",
     )
     print(f"landing {fileop_ok(extracted)}")
-    api.fileop(op="trash", sourcefiles="tmp/rindete-landing.zip")
+    api.fileop(op="trash", sourcefiles=f"tmp/{nombre}")
 
 
 def check_site() -> None:
