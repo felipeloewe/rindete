@@ -235,12 +235,12 @@ class Fondos extends BaseController
         foreach ($nomina['lineas'] as $linea) {
             $billetera = trim((string) ($linea['billetera'] ?? ''));
             if ($billetera !== '') {
-                $billeteras[$billetera] = true;
+                $billeteras[$billetera] = $billetera;
             }
         }
         $porBilletera = [];
         $trazador = new TrazadorMedios();
-        foreach (array_keys($billeteras) as $billetera) {
+        foreach ($billeteras as $billetera) {
             $consulta = service('global66')->consultar($token, $billetera);
             if (! $consulta['ok']) {
                 return redirect()->to($vuelta)->with('error', $consulta['errores'][0]);

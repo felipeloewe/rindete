@@ -15,7 +15,7 @@ class MediosConexion
     ];
 
     /**
-     * @return array{ok: bool, errores: list<string>}
+     * @return array{ok: bool, errores: list<string>, api_cambio: bool}
      */
     public function guardar(int $empresaId, string $proveedor, string $secreto, string $tokenConsulta, ?string $clientId = null, ?string $clientSecret = null, ?string $credencial = null): array
     {
@@ -23,38 +23,55 @@ class MediosConexion
         $secreto = trim($secreto);
         $tokenConsulta = trim($tokenConsulta);
         if (! isset(self::PROVEEDORES[$proveedor])) {
-            return ['ok' => false, 'errores' => ['Elige Global66 o MACH.']];
+            return ['ok' => false, 'errores' => ['Elige Global66 o MACH.'], 'api_cambio' => false];
         }
-        if ($secreto === '' || strlen($secreto) > 500) {
-            return ['ok' => false, 'errores' => ['Pega la clave del webhook.']];
+        if (strlen($secreto) > 500) {
+            return ['ok' => false, 'errores' => ['La clave del webhook no cabe.'], 'api_cambio' => false];
         }
         if ($proveedor !== 'global66') {
+            if ($secreto === '') {
+                return ['ok' => false, 'errores' => ['Pega la clave del webhook.'], 'api_cambio' => false];
+            }
             $tokenConsulta = '';
             $clientId = null;
             $clientSecret = null;
             $credencial = null;
         }
         if (strlen($tokenConsulta) > 500) {
-            return ['ok' => false, 'errores' => ['El token de consulta de Global66 no cabe.']];
+            return ['ok' => false, 'errores' => ['El token de consulta de Global66 no cabe.'], 'api_cambio' => false];
         }
         $modelo = model(MedioModel::class);
         $actual = $modelo->where('empresa_id', $empresaId)->where('proveedor', $proveedor)->first();
         $api = $this->credencial($clientId, $clientSecret, $credencial, is_array($actual) ? $actual : null);
         if (! $api['ok']) {
-            return ['ok' => false, 'errores' => $api['errores']];
+            return ['ok' => false, 'errores' => $api['errores'], 'api_cambio' => false];
         }
-        $cifrado = base64_encode(service('encrypter')->encrypt($secreto));
-        $consulta = $tokenConsulta === '' ? null : base64_encode(service('encrypter')->encrypt($tokenConsulta));
-        $datos = [
-            'secreto'        => $cifrado,
-            'token_consulta' => $consulta,
-            'api_validada'   => null,
-            'vigente'        => 1,
-        ];
+        $tieneWebhook = $secreto !== '' || (is_array($actual) && trim((string) ($actual['secreto'] ?? '')) !== '');
+        $tieneApi = $api['aplica'] || (is_array($actual) && trim((string) ($actual['client_id'] ?? '')) !== '');
+        $tieneToken = $tokenConsulta !== '' || (is_array($actual) && trim((string) ($actual['token_consulta'] ?? '')) !== '');
+        if ($proveedor === 'global66' && ! $tieneWebhook && ! $tieneApi && ! $tieneToken) {
+            return ['ok' => false, 'errores' => ['Guarda la clave del webhook, la credencial de la API, o las dos.'], 'api_cambio' => false];
+        }
+        $datos = ['vigente' => 1];
+        if ($secreto !== '') {
+            $datos['secreto'] = base64_encode(service('encrypter')->encrypt($secreto));
+        } elseif (! is_array($actual)) {
+            $datos['secreto'] = '';
+        }
+        if ($tokenConsulta !== '') {
+            $datos['token_consulta'] = base64_encode(service('encrypter')->encrypt($tokenConsulta));
+        }
+        $apiCambio = false;
         if ($api['aplica']) {
             $datos['credencial'] = $api['credencial'];
             $datos['client_id'] = $api['client_id'];
             $datos['client_secret'] = $api['client_secret'];
+            $apiCambio = ! is_array($actual)
+                || (string) ($actual['client_id'] ?? '') !== $api['client_id']
+                || (string) ($actual['client_secret'] ?? '') !== (string) $api['client_secret'];
+            if ($apiCambio) {
+                $datos['api_validada'] = null;
+            }
         }
         if (is_array($actual)) {
             $modelo->update($actual['id'], $datos);
@@ -66,7 +83,7 @@ class MediosConexion
             ]);
         }
 
-        return ['ok' => true, 'errores' => []];
+        return ['ok' => true, 'errores' => [], 'api_cambio' => $apiCambio];
     }
 
     /**

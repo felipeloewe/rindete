@@ -251,6 +251,56 @@ final class MediosTarjetaTest extends CIUnitTestCase
         $this->assertSame('Global66 rechazó el Client ID o el Client Secret.', $rechazo['errores'][0]);
     }
 
+    public function testLaApiYElWebhookDeGlobalSeGuardanSolos(): void
+    {
+        [$ana] = $this->base();
+        $seguridad = service('security');
+        $vacio = $this->withSession(['usuario_id' => $ana['id']])->post('parametros/medios', [
+            'proveedor' => 'global66',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $vacio->assertSessionHas('error', 'Guarda la clave del webhook, la credencial de la API, o las dos.');
+        $this->assertSame(0, model(MedioModel::class)->where('proveedor', 'global66')->countAllResults());
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('parametros/medios', [
+            'proveedor'     => 'global66',
+            'client_id'     => 'cliente-solo-api',
+            'client_secret' => 'secreto-solo-api',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Conexión de Global66 guardada.');
+        $medio = model(MedioModel::class)->where('proveedor', 'global66')->first();
+        $this->assertSame('', (string) $medio['secreto']);
+        $this->assertSame('cliente-solo-api', (string) $medio['client_id']);
+        model(MedioModel::class)->update($medio['id'], ['api_validada' => '2026-12-02 12:00:00']);
+        (new MediosConexion())->guardarConsulta((int) $medio['id'], 'tok-que-queda');
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('parametros/medios', [
+            'proveedor' => 'global66',
+            'secreto'   => 'clave-solo-webhook',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Conexión de Global66 guardada.');
+        $despues = model(MedioModel::class)->find($medio['id']);
+        $this->assertSame('cliente-solo-api', (string) $despues['client_id']);
+        $this->assertSame('secreto-solo-api', (new MediosConexion())->clientSecret($despues));
+        $this->assertSame('tok-que-queda', (new MediosConexion())->tokenConsulta($despues));
+        $this->assertSame('2026-12-02 12:00:00', (string) $despues['api_validada']);
+        $this->assertTrue((new MediosConexion())->coincide($despues, 'clave-solo-webhook'));
+
+        $pagina = $this->withSession(['usuario_id' => $ana['id']])->get('parametros/medios');
+        $pagina->assertSee('webhook guardado');
+        $pagina->assertSee('API validada');
+        $pagina->assertSee('Validar API');
+
+        $seguridad = service('security');
+        $mach = $this->withSession(['usuario_id' => $ana['id']])->post('parametros/medios', [
+            'proveedor' => 'mach',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $mach->assertSessionHas('error', 'Pega la clave del webhook.');
+    }
+
     public function testMachSoloTrazaPagosDeComercio(): void
     {
         [$ana] = $this->base();

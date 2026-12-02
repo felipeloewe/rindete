@@ -594,7 +594,7 @@ class Parametros extends BaseController
             return redirect()->to('/parametros/medios')->with('error', $resultado['errores'][0]);
         }
         $nombre = MediosConexion::PROVEEDORES[$proveedor] ?? 'El medio';
-        if ($proveedor === 'global66') {
+        if (! empty($resultado['api_cambio'])) {
             session()->remove('global_api');
         }
 

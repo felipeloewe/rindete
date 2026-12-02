@@ -8,7 +8,7 @@
         </select>
     </label>
     <label>Clave del webhook
-        <input name="secreto" required maxlength="500" autocomplete="off" placeholder="x-api-key de Global66 o token de MACH">
+        <input name="secreto" maxlength="500" autocomplete="off" placeholder="x-api-key de Global66 o token de MACH">
     </label>
     <label>Token de consulta de Global66
         <input name="token_consulta" maxlength="500" autocomplete="off" placeholder="access_token, solo para traer movimientos">
@@ -22,8 +22,8 @@
     <label>Client Secret
         <input name="client_secret" type="password" maxlength="500" autocomplete="new-password" placeholder="No se vuelve a mostrar">
     </label>
-    <p>Opcional. El Client ID y el Client Secret son de la credencial de la API. La lista de IPs se autoriza en Global66. Al guardar esta conexión, el alta de cada persona puede anotar, si quieres, el accountID de su cuenta.</p>
-    <p>En MACH registra la otra dirección. MACH avisa pagos y devoluciones de comercio, con el token en Authorization. No envía los movimientos de la tarjeta de débito de quien rinde: esa tarjeta se identifica y se carga en la rendición.</p>
+    <p>En Global66 la API y el webhook se complementan y cada uno puede quedar guardado solo. La clave del webhook recibe los avisos. El Client ID y el Client Secret consultan las cuentas. Un campo vacío conserva lo que ya estaba guardado. La lista de IPs se autoriza en Global66.</p>
+    <p>En MACH la clave del webhook es obligatoria. MACH avisa pagos y devoluciones de comercio, con el token en Authorization. No envía los movimientos de la tarjeta de débito de quien rinde: esa tarjeta se identifica y se carga en la rendición.</p>
     <button class="boton" type="submit">Guardar conexión</button>
 </form>
 <?php if ($medios !== []) : ?>
@@ -35,6 +35,7 @@
                         <?= esc($proveedores[$medio['proveedor']] ?? $medio['proveedor']) ?>
                         <small>
                             <?= esc((new \App\Libraries\MediosConexion())->url($medio)) ?>
+                            <?= trim((string) ($medio['secreto'] ?? '')) !== '' ? ' · webhook guardado' : ' · sin webhook' ?>
                             <?= ($medio['credencial'] ?? '') !== '' ? ' · ' . esc((string) $medio['credencial']) : '' ?>
                             <?= ($medio['client_id'] ?? '') !== '' ? ' · Client ID ' . esc((string) $medio['client_id']) : '' ?>
                             <?= ($medio['client_secret'] ?? '') !== '' && $medio['client_secret'] !== null ? ' · Client Secret guardado' : '' ?>

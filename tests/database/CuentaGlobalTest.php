@@ -264,8 +264,10 @@ final class CuentaGlobalTest extends CIUnitTestCase
             'proveedor' => 'global66',
             'secreto'   => 'clave-global',
             $seguridad->getTokenName() => $seguridad->getHash(),
-        ]);
+        ])->assertSessionHas('ok', 'Conexión de Global66 guardada.');
         $medio = model(MedioModel::class)->where('proveedor', 'global66')->first();
+        $this->assertNotSame('', (new \App\Libraries\MediosConexion())->tokenConsulta($medio));
+        $this->assertNotSame('', trim((string) $medio['api_validada']));
         $aviso = $this->withBodyFormat('json')
             ->withHeaders(['x-api-key' => 'clave-global'])
             ->post('webhooks/global66/' . $medio['clave'], [
@@ -279,7 +281,7 @@ final class CuentaGlobalTest extends CIUnitTestCase
             'anio' => (string) $anio,
             'mes'  => (string) $mes,
             $seguridad->getTokenName() => $seguridad->getHash(),
-        ])->assertSessionHas('error', 'Pega el token de consulta de Global66 para confirmar las billeteras.');
+        ])->assertSessionHas('ok', 'Quedaron 0 de 1 en las billeteras.');
 
         $deposito = [[
             'id'           => 555,
