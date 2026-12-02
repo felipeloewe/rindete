@@ -347,6 +347,15 @@ final class FondosTest extends CIUnitTestCase
             'medio' => 'mano',
             $seguridad->getTokenName() => $seguridad->getHash(),
         ])->assertRedirect();
+        $elegida = model(SolicitudModel::class)->find($fuera['solicitud']['id']);
+        $this->assertSame('aceptada', $elegida['estado']);
+        $this->assertSame('mano', $elegida['medio']);
+        $this->assertSame(0, model(FondoModel::class)->where('solicitud_id', $fuera['solicitud']['id'])->countAllResults());
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $fuera['solicitud']['id'] . '/ratificar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Entrega en mano ratificada. Ya se puede rendir el fondo.');
         $this->assertSame('entregada', model(SolicitudModel::class)->find($fuera['solicitud']['id'])['estado']);
         $this->assertSame('mano', model(FondoModel::class)->where('solicitud_id', $fuera['solicitud']['id'])->first()['medio']);
 
@@ -359,6 +368,65 @@ final class FondosTest extends CIUnitTestCase
         $vista->assertSee('Efectivo');
         $vista->assertSee('pestana-off');
         $vista->assertSee('Sobre el límite');
+        $vista->assertSee('Rendir');
+
+        model(UsuarioModel::class)->update($luis['id'], ['rinde' => 1]);
+        $seguridad = service('security');
+        $abre = $this->withSession(['usuario_id' => $luis['id']])->post('fondos/' . $fuera['solicitud']['id'] . '/rendir', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $abre->assertRedirect();
+        $rendicion = model(RendicionModel::class)->where('usuario_id', $luis['id'])->first();
+        $this->assertSame('fondo', $rendicion['origen']);
+        $this->assertEquals(15000, (float) $rendicion['monto_por_rendir']);
+        $this->assertSame(0, (int) $luis['puede_rendir_sin_solicitud']);
+    }
+
+    public function testAnularEntregaSacaLaNominaQueNoFueRatificada(): void
+    {
+        [$ana, $empresa] = $this->empresa();
+        model(EmpresaModel::class)->update($empresa['id'], ['monto_maximo_rendicion' => 20000]);
+        $empresa = model(EmpresaModel::class)->find($empresa['id']);
+        $luis = $this->rendidor((int) $empresa['id']);
+        model(UsuarioModel::class)->update($luis['id'], [
+            'id_fiscal'     => '12345678-5',
+            'cuenta_banco'  => '12345678',
+            'banco_destino' => '016',
+        ]);
+        $pedido = (new SolicitudServicio())->pedir($ana, $empresa, 'Arreglo de oficina', '11570', 0, 'Materiales del departamento', (int) $luis['id']);
+        $this->assertSame('aceptada', $pedido['solicitud']['estado']);
+        $this->assertSame('', (string) ($pedido['solicitud']['medio'] ?? ''));
+        $vacio = (new \App\Libraries\NominaFondos())->cerrar((int) $empresa['id'], (int) date('Y'), (int) date('n'));
+        $this->assertFalse($vacio['ok']);
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/medio', [
+            'medio' => 'banco',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertRedirectTo(site_url('fondos/nomina'));
+        $cierre = (new \App\Libraries\NominaFondos())->cerrar((int) $empresa['id'], (int) date('Y'), (int) date('n'));
+        $this->assertTrue($cierre['ok'], implode(' ', $cierre['errores']));
+        $this->assertSame('aceptada', model(SolicitudModel::class)->find($pedido['solicitud']['id'])['estado']);
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/nomina/' . $cierre['id'] . '/ratificar', [
+            'anio' => (string) date('Y'),
+            'mes'  => (string) date('n'),
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Entrega ratificada. Cada persona ya puede rendir su fondo.');
+        $this->assertSame('entregada', model(SolicitudModel::class)->find($pedido['solicitud']['id'])['estado']);
+
+        $lista = $this->withSession(['usuario_id' => $ana['id']])->get('fondos');
+        $lista->assertSee('Anular entrega');
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/deshacer', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Entrega anulada. La solicitud vuelve a estar aceptada y puedes elegir otra modalidad.');
+        $vuelta = model(SolicitudModel::class)->find($pedido['solicitud']['id']);
+        $this->assertSame('aceptada', $vuelta['estado']);
+        $this->assertSame('', (string) $vuelta['medio']);
+        $this->assertSame(0, model(FondoModel::class)->where('solicitud_id', $pedido['solicitud']['id'])->countAllResults());
+        $this->assertSame(0, db_connect()->table('nominas')->where('empresa_id', $empresa['id'])->countAllResults());
     }
 
     /**

@@ -89,23 +89,6 @@ class NominaFondos
                 'monto'        => $solicitud['monto'],
                 'moneda'       => (string) $solicitud['moneda'],
             ]);
-            $db->table('fondos')->insert([
-                'empresa_id'   => $empresaId,
-                'usuario_id'   => (int) $solicitud['usuario_id'],
-                'solicitud_id' => (int) $solicitud['id'],
-                'motivo'       => (string) $solicitud['motivo'],
-                'monto'        => $solicitud['monto'],
-                'saldo'        => $solicitud['monto'],
-                'moneda'       => (string) $solicitud['moneda'],
-                'estado'       => 'abierto',
-                'medio'        => 'banco',
-                'creado'       => $ahora,
-            ]);
-            $db->table('solicitudes')->where('id', (int) $solicitud['id'])->update([
-                'estado'    => 'entregada',
-                'medio'     => 'banco',
-                'entregada' => $ahora,
-            ]);
         }
         $db->transComplete();
 
@@ -251,8 +234,12 @@ class NominaFondos
 
             return ['ok' => false, 'errores' => ['Esa nómina ya fue registrada por el banco.']];
         }
-        if (! in_array((string) $nomina['estado'], ['en_banco', 'cerrada'], true)) {
+        if (! in_array((string) $nomina['estado'], ['en_banco', 'cerrada', 'ratificada'], true)) {
             return ['ok' => false, 'errores' => ['La nómina se registra cuando ya está creada en el banco.']];
+        }
+        $entrega = $this->entregarLineas($nomina);
+        if (! $entrega['ok']) {
+            return $entrega;
         }
         db_connect()->table('nominas')->where('id', $id)->update([
             'estado'    => 'confirmada',
@@ -264,6 +251,118 @@ class NominaFondos
         return is_array($tomada)
             ? ['ok' => true, 'errores' => [], 'nomina' => $tomada]
             : ['ok' => false, 'errores' => ['No encontramos esa nómina.']];
+    }
+
+    /**
+     * El archivo de la nómina no entrega el dinero. Ratificar abre el fondo por rendir.
+     *
+     * @return array{ok: bool, errores: list<string>}
+     */
+    public function ratificar(int $empresaId, int $id): array
+    {
+        $nomina = $this->una($empresaId, $id);
+        if ($nomina === null) {
+            return ['ok' => false, 'errores' => ['No encontramos esa nómina.']];
+        }
+        if ((string) ($nomina['medio'] ?? 'banco') === 'global') {
+            return ['ok' => false, 'errores' => ['La nómina Global se ratifica cuando la API confirma el abono.']];
+        }
+        if (! in_array((string) $nomina['estado'], ['en_banco', 'cerrada'], true)) {
+            return ['ok' => false, 'errores' => ['Esta nómina ya está ratificada.']];
+        }
+        $entrega = $this->entregarLineas($nomina);
+        if (! $entrega['ok']) {
+            return $entrega;
+        }
+        db_connect()->table('nominas')->where('id', $id)->update(['estado' => 'ratificada']);
+
+        return ['ok' => true, 'errores' => []];
+    }
+
+    /**
+     * @param array<string, mixed> $nomina
+     *
+     * @return array{ok: bool, errores: list<string>}
+     */
+    private function entregarLineas(array $nomina): array
+    {
+        if ((string) ($nomina['medio'] ?? 'banco') === 'global') {
+            return ['ok' => true, 'errores' => []];
+        }
+        foreach ($nomina['lineas'] as $linea) {
+            $solicitud = model(SolicitudModel::class)->find((int) $linea['solicitud_id']);
+            if (! is_array($solicitud) || (string) $solicitud['estado'] === 'entregada') {
+                continue;
+            }
+            if ((string) $solicitud['estado'] !== 'aceptada') {
+                return ['ok' => false, 'errores' => ['Una solicitud de la nómina ya no está aceptada.']];
+            }
+        }
+        $ahora = date('Y-m-d H:i:s');
+        $db = db_connect();
+        $db->transException(true)->transStart();
+        foreach ($nomina['lineas'] as $linea) {
+            $solicitud = model(SolicitudModel::class)->find((int) $linea['solicitud_id']);
+            if (! is_array($solicitud) || (string) $solicitud['estado'] === 'entregada') {
+                continue;
+            }
+            $existe = $db->table('fondos')->where('solicitud_id', (int) $solicitud['id'])->countAllResults();
+            if ($existe === 0) {
+                $db->table('fondos')->insert([
+                    'empresa_id'   => $solicitud['empresa_id'],
+                    'usuario_id'   => (int) $solicitud['usuario_id'],
+                    'solicitud_id' => (int) $solicitud['id'],
+                    'motivo'       => (string) $solicitud['motivo'],
+                    'monto'        => $solicitud['monto'],
+                    'saldo'        => $solicitud['monto'],
+                    'moneda'       => (string) $solicitud['moneda'],
+                    'estado'       => 'abierto',
+                    'medio'        => 'banco',
+                    'creado'       => $ahora,
+                ]);
+            }
+            model(SolicitudModel::class)->update($solicitud['id'], [
+                'estado'    => 'entregada',
+                'medio'     => 'banco',
+                'entregada' => $ahora,
+            ]);
+        }
+        $db->transComplete();
+
+        return ['ok' => true, 'errores' => []];
+    }
+
+    /**
+     * @return list<array{anio: int, mes: int}>
+     */
+    public function mesesSinRatificar(int $empresaId, int $anio, int $mes): array
+    {
+        $filas = db_connect()->table('nominas')
+            ->select('anio, mes, medio, estado')
+            ->where('empresa_id', $empresaId)
+            ->whereIn('estado', ['en_banco', 'cerrada'])
+            ->orderBy('anio', 'ASC')
+            ->orderBy('mes', 'ASC')
+            ->get()
+            ->getResultArray();
+        $salida = [];
+        $vistos = [];
+        foreach ($filas as $fila) {
+            if ((string) ($fila['medio'] ?? 'banco') === 'global') {
+                continue;
+            }
+            if ((int) $fila['anio'] === $anio && (int) $fila['mes'] === $mes) {
+                continue;
+            }
+            $clave = (int) $fila['anio'] . '-' . (int) $fila['mes'];
+            if (isset($vistos[$clave])) {
+                continue;
+            }
+            $vistos[$clave] = true;
+            $salida[] = ['anio' => (int) $fila['anio'], 'mes' => (int) $fila['mes']];
+        }
+
+        return $salida;
     }
 
     /**
@@ -329,12 +428,10 @@ class NominaFondos
             $billetera = $billeteras[(int) $solicitud['usuario_id']] ?? '';
             if ($forzado !== '') {
                 $destino = $forzado;
-            } elseif ($medio !== '') {
+            } elseif (isset(EntregaFondos::MODOS[$medio])) {
                 $destino = $medio;
-            } elseif ($billetera !== '') {
-                $destino = 'global';
             } else {
-                $destino = 'banco';
+                continue;
             }
             if ($destino === 'global') {
                 if ($billetera === '') {
@@ -490,7 +587,7 @@ class NominaFondos
             ->findAll();
         foreach ($solicitudes as $solicitud) {
             $estadoNomina = $enNomina[(int) $solicitud['id']] ?? '';
-            if (in_array($estadoNomina, ['confirmada', 'consumida', 'validada'], true)) {
+            if (in_array($estadoNomina, ['confirmada', 'consumida', 'validada', 'ratificada'], true)) {
                 $pago = 'pagado';
             } elseif ($estadoNomina !== '') {
                 $pago = 'en_proceso';
@@ -615,7 +712,7 @@ class NominaFondos
     {
         $nominas = db_connect()->table('nominas')
             ->where('empresa_id', $empresaId)
-            ->whereIn('estado', ['en_banco', 'cerrada'])
+            ->whereIn('estado', ['en_banco', 'cerrada', 'ratificada'])
             ->orderBy('id', 'ASC')
             ->get()
             ->getResultArray();

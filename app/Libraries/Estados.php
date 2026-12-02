@@ -94,7 +94,8 @@ class Estados
     public static function nomina(string $estado): string
     {
         return [
-            'en_banco'   => 'Creada en el banco',
+            'en_banco'   => 'Archivo creado, sin ratificar',
+            'ratificada' => 'Entrega ratificada',
             'confirmada' => 'El banco la registró',
             'cerrada'    => 'Creada en el banco',
             'consumida'  => 'El banco la registró',

@@ -46,12 +46,11 @@
     ));
     $etiquetaMedio = static function (array $item): string {
         $medio = (string) ($item['medio'] ?? '');
-        if ($medio === '') {
-            $medio = 'banco';
-        }
 
-        return \App\Libraries\EntregaFondos::MODOS[$medio] ?? 'Sin modalidad';
+        return \App\Libraries\EntregaFondos::MODOS[$medio] ?? 'Sin elegir';
     };
+    $rendiciones = $rendiciones ?? [];
+    $anulables = $anulables ?? [];
 ?>
 <?php if ($puedeRendir) : ?>
     <?php
@@ -64,7 +63,7 @@
         $visibles = [];
         foreach ($propios as $fondo) {
             $medioFondo = (string) ($fondo['medio'] ?? '');
-            if ($medioFondo === '') {
+            if (! isset(\App\Libraries\EntregaFondos::MODOS[$medioFondo])) {
                 $medioFondo = 'banco';
             }
             if ($medioFondo === 'global' && (int) ($fondo['en_cuenta'] ?? 0) !== 1) {
@@ -100,12 +99,22 @@
             <p>No hay saldo en esta modalidad.</p>
         <?php else : ?>
             <table class="tabla">
-                <thead><tr><th>Fondo</th><th>Saldo</th></tr></thead>
+                <thead><tr><th>Fondo</th><th>Saldo</th><th></th></tr></thead>
                 <tbody>
                     <?php foreach ($visibles as $fondo) : ?>
                         <tr>
                             <td><a href="<?= base_url('fondos/' . $fondo['solicitud_id']) ?>"><?= esc($fondo['motivo']) ?></a></td>
                             <td><?= esc(\App\Libraries\Montos::formato((float) $fondo['saldo'], (string) $fondo['moneda'])) ?></td>
+                            <td>
+                                <?php if (! empty($rendiciones[(int) $fondo['id']])) : ?>
+                                    <a class="boton claro" href="<?= base_url('rendiciones/' . $rendiciones[(int) $fondo['id']]) ?>">Ver rendición</a>
+                                <?php else : ?>
+                                    <form class="plano" method="post" action="<?= base_url('fondos/' . $fondo['solicitud_id'] . '/rendir') ?>">
+                                        <?= csrf_field() ?>
+                                        <button class="boton" type="submit">Rendir</button>
+                                    </form>
+                                <?php endif ?>
+                            </td>
                         </tr>
                     <?php endforeach ?>
                 </tbody>
@@ -261,7 +270,7 @@
                             <small><?= esc($nombres[(int) $item['usuario_id']] ?? '') ?> · <?= esc(date('d/m/Y', strtotime((string) $item['creada']))) ?></small>
                         </td>
                         <td><?= esc(\App\Libraries\Montos::formato((float) $item['monto'], (string) $item['moneda'])) ?></td>
-                        <td><?= esc((string) ($item['medio'] ?? '') === '' ? 'Sin elegir' : $etiquetaMedio($item)) ?></td>
+                        <td><a href="<?= base_url('fondos/' . $item['id']) ?>#entrega"><?= esc($etiquetaMedio($item)) ?></a></td>
                     </tr>
                 <?php endforeach ?>
             </tbody>
@@ -291,6 +300,12 @@
                             <?= esc($etiquetaMedio($item)) ?>
                             <?php if (! empty($enCuenta[(int) $item['id']])) : ?>
                                 <span class="check-verde" title="La API confirmó el abono">✓</span>
+                            <?php endif ?>
+                            <?php if (! empty($anulables[(int) $item['id']])) : ?>
+                                <form class="plano" method="post" action="<?= base_url('fondos/' . $item['id'] . '/deshacer') ?>">
+                                    <?= csrf_field() ?>
+                                    <button class="boton claro" type="submit">Anular entrega</button>
+                                </form>
                             <?php endif ?>
                         </td>
                     </tr>

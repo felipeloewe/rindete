@@ -81,7 +81,7 @@ class Erp extends BaseController
             : $servicio->cerradas((int) $conexion['empresa_id']);
         $nominas = array_values(array_filter(
             $nominas,
-            static fn (array $nomina): bool => in_array((string) $nomina['estado'], ['en_banco', 'cerrada'], true),
+            static fn (array $nomina): bool => in_array((string) $nomina['estado'], ['en_banco', 'cerrada', 'ratificada'], true),
         ));
         $sistema = (string) $conexion['sistema'];
 

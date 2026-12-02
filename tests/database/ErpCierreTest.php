@@ -128,6 +128,11 @@ final class ErpCierreTest extends CIUnitTestCase
         model(UsuarioModel::class)->update($ana['id'], ['banco_destino' => '016']);
         $cierre = $servicio->cerrar((int) $empresa['id'], 2026, 11);
         $this->assertTrue($cierre['ok'], implode(' ', $cierre['errores']));
+        $this->assertSame('aceptada', model(SolicitudModel::class)->find($aceptada)['estado']);
+        $this->assertNull(model(\App\Models\FondoModel::class)->where('solicitud_id', $aceptada)->first());
+        $this->assertSame('en_banco', $servicio->una((int) $empresa['id'], (int) $cierre['id'])['estado']);
+        $ratificada = $servicio->ratificar((int) $empresa['id'], (int) $cierre['id']);
+        $this->assertTrue($ratificada['ok'], implode(' ', $ratificada['errores']));
         $fondo = model(\App\Models\FondoModel::class)->where('solicitud_id', $aceptada)->first();
         $this->assertSame('abierto', $fondo['estado']);
         $this->assertEquals(8000, $fondo['saldo']);
@@ -141,7 +146,7 @@ final class ErpCierreTest extends CIUnitTestCase
         $this->assertSame('12345678', $nomina['lineas'][0]['cuenta_banco']);
         $this->assertSame('016', $nomina['lineas'][0]['banco_destino']);
         $this->assertSame('', $nomina['cuenta_cargo']);
-        $this->assertSame('en_banco', $nomina['estado']);
+        $this->assertSame('ratificada', $nomina['estado']);
         $archivo = $servicio->archivo((int) $empresa['id'], (int) $cierre['id']);
         $this->assertTrue($archivo['ok'], implode(' ', $archivo['errores']));
         $this->assertSame('nomina-fondos-2026-11.txt', $archivo['nombre']);
@@ -467,6 +472,7 @@ final class ErpCierreTest extends CIUnitTestCase
             'monto'        => $monto,
             'moneda'       => 'CLP',
             'estado'       => $estado,
+            'medio'        => 'banco',
             'detalle'      => '',
             'turno_orden'  => 0,
             'creada'       => $creada,
