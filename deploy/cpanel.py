@@ -144,7 +144,7 @@ class Cpanel:
         if not isinstance(result, dict) or result.get("status") != 1:
             detail = result if isinstance(result, dict) else {}
             uploads = ((detail.get("data") or {}).get("uploads") or []) if isinstance(detail.get("data"), dict) else []
-            reason = uploads[0].get("reason") if uploads else (detail.get("errors") or "sin detalle")
+            reason = uploads[0].get("reason") if uploads else (detail.get("errors") or detail.get("raw") or detail.get("status") or "sin detalle")
             raise SystemExit(f"No se pudo subir el archivo: {reason}")
 
     def read(self, directory: str, filename: str) -> str | None:
@@ -179,13 +179,14 @@ def publish(token: str, archive: Path) -> None:
         existing_env = env_from_legacy(api)
     if existing_env is None:
         raise SystemExit("No hay .env ni includes/config.php para armar la base")
-    for relative in ("includes", "template", "public"):
-        result = api.fileop(op="trash", sourcefiles=f"public_html/app.rindete.cl/{relative}")
-        print(f"trash {relative} {fileop_ok(result)}")
 
     nombre = "rindete-ci-" + secrets.token_hex(4) + ".zip"
     remote_zip = f"tmp/{nombre}"
     api.upload(f"{HOME}/tmp", nombre, archive.read_bytes())
+    for relative in ("includes", "template", "public"):
+        result = api.fileop(op="trash", sourcefiles=f"public_html/app.rindete.cl/{relative}")
+        print(f"trash {relative} {fileop_ok(result)}")
+
     extracted = api.fileop(op="extract", sourcefiles=remote_zip, destfiles=APP_DIR)
     print(f"extract {fileop_ok(extracted)}")
     api.fileop(op="trash", sourcefiles=remote_zip)
