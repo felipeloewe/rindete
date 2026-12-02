@@ -457,6 +457,94 @@ final class CuentaGlobalTest extends CIUnitTestCase
         $this->assertSame('en_cuenta', db_connect()->table('movimientos_medio')->where('externo_id', 'g66-mov-34567687')->get()->getRowArray()['estado']);
     }
 
+    public function testConsultarLaBilleteraVuelveAPreguntarPorElAbono(): void
+    {
+        $seguridad = service('security');
+        $this->post('registro', [
+            'pais'      => 'CL',
+            'empresa'   => 'Acme SpA',
+            'id_fiscal' => '12.345.678-5',
+            'nombre'    => 'Ana Pérez',
+            'email'     => 'ana@acme.test',
+            'password'  => 'clave-segura',
+            'acepta_politica' => '1',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $ana = model(UsuarioModel::class)->porEmail('ana@acme.test');
+        model(EmpresaModel::class)->update($ana['empresa_id'], ['monto_maximo_rendicion' => 20000]);
+        $empresa = model(EmpresaModel::class)->find($ana['empresa_id']);
+        $alta = (new PersonaServicio())->crear($empresa, [
+            'nombre'          => 'Luis Soto',
+            'email'           => 'luis@acme.test',
+            'password'        => 'clave-segura',
+            'acepta_politica' => '1',
+            'id_fiscal'       => '11.111.111-1',
+        ]);
+        $this->assertTrue($alta['ok'], implode(' ', $alta['errores']));
+        $luis = model(UsuarioModel::class)->porEmail('luis@acme.test');
+        $pedido = (new SolicitudServicio())->pedir($ana, $empresa, 'Fondo de diciembre', '15000', 0, 'Caja de la TD Global', (int) $luis['id']);
+        $this->assertTrue($pedido['ok'], implode(' ', $pedido['errores']));
+        $this->apiValidada((int) $ana['id']);
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('personas/' . $luis['id'], [
+            'id_fiscal'        => '11.111.111-1',
+            'activo'           => '1',
+            'global_cliente'   => '2000000584',
+            'global_billetera' => '111',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Datos de la persona guardados.');
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/medio', [
+            'medio' => 'global',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/ratificar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Entrega ratificada por TD Global. El abono todavía no aparece. Consulta la billetera de nuevo desde esta solicitud.');
+        $fondo = model(FondoModel::class)->where('solicitud_id', $pedido['solicitud']['id'])->first();
+        $this->assertSame(0, (int) $fondo['en_cuenta']);
+
+        $ficha = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/' . $pedido['solicitud']['id']);
+        $ficha->assertSee('Consultar billetera');
+        $ficha->assertSee('Abono pendiente');
+        $lista = $this->withSession(['usuario_id' => $ana['id']])->get('fondos');
+        $lista->assertSee('Consultar billetera');
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/consultar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'La API respondió. El abono de ese monto todavía no está en la billetera.');
+        $this->assertSame(0, (int) model(FondoModel::class)->find($fondo['id'])['en_cuenta']);
+
+        \Config\Services::injectMock('global66', new Global66Cuenta(static function (string $metodo, string $ruta, ?string $cuerpo, ?string $token): array {
+            unset($metodo, $cuerpo, $token);
+            if (str_starts_with($ruta, '/b2b/movements/')) {
+                return ['codigo' => 500, 'json' => null];
+            }
+
+            return ['codigo' => 404, 'json' => null];
+        }));
+        $seguridad = service('security');
+        $fallo = $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/consultar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $fallo->assertSessionHas('errores', ['Global66 no entregó los movimientos de la cuenta.']);
+        $this->assertSame(0, (int) model(FondoModel::class)->find($fondo['id'])['en_cuenta']);
+
+        $this->apiConMovimiento((int) $ana['id']);
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/consultar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'La API confirmó el abono en la TD Global.');
+        $fondo = model(FondoModel::class)->find($fondo['id']);
+        $this->assertSame(1, (int) $fondo['en_cuenta']);
+        $this->assertSame('TRK-API', (string) $fondo['track_id']);
+        $confirmada = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/' . $pedido['solicitud']['id']);
+        $confirmada->assertSee('✓');
+        $confirmada->assertDontSee('Consultar billetera');
+    }
+
     protected function tearDown(): void
     {
         \Config\Services::resetSingle('global66');

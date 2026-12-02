@@ -300,6 +300,12 @@
                             <?= esc($etiquetaMedio($item)) ?>
                             <?php if (! empty($enCuenta[(int) $item['id']])) : ?>
                                 <span class="check-verde" title="La API confirmó el abono">✓</span>
+                            <?php elseif ((string) ($item['medio'] ?? '') === 'global') : ?>
+                                <span class="chip">Abono pendiente</span>
+                                <form class="plano" method="post" action="<?= base_url('fondos/' . $item['id'] . '/consultar') ?>">
+                                    <?= csrf_field() ?>
+                                    <button class="boton" type="submit">Consultar billetera</button>
+                                </form>
                             <?php endif ?>
                             <?php if (! empty($anulables[(int) $item['id']])) : ?>
                                 <form class="plano" method="post" action="<?= base_url('fondos/' . $item['id'] . '/deshacer') ?>">
