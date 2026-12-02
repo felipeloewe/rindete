@@ -170,6 +170,8 @@ def publish(token: str, archive: Path) -> None:
     existing_env = api.read(APP_DIR, ".env")
     if existing_env is None:
         existing_env = env_from_legacy(api)
+    if existing_env is None:
+        raise SystemExit("No hay .env ni includes/config.php para armar la base")
     for relative in ("includes", "template", "public"):
         result = api.fileop(op="trash", sourcefiles=f"public_html/app.rindete.cl/{relative}")
         print(f"trash {relative} {fileop_ok(result)}")
@@ -181,8 +183,6 @@ def publish(token: str, archive: Path) -> None:
     print(f"extract {fileop_ok(extracted)}")
     api.fileop(op="trash", sourcefiles=remote_zip)
 
-    if existing_env is None:
-        raise SystemExit("No hay .env ni includes/config.php para armar la base")
     api.write(APP_DIR, ".env", existing_env)
     api.write(
         f"{APP_DIR}/public",
