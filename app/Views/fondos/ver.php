@@ -6,7 +6,7 @@
 <header class="pagina">
     <div>
         <h1><?= esc($solicitud['motivo']) ?></h1>
-        <p><span class="<?= esc(\App\Libraries\Estados::claseSolicitud((string) $solicitud['estado']), 'attr') ?>"><?= esc(\App\Libraries\Estados::solicitud((string) $solicitud['estado'])) ?></span><?php if (in_array((string) $solicitud['estado'], ['aceptada', 'en_aprobacion'], true)) : ?> <span class="chip">No entregada</span><?php endif ?><?php if ($fondo !== null && (string) ($fondo['medio'] ?? '') === 'global' && (int) ($fondo['en_cuenta'] ?? 0) === 1) : ?> <span class="check-verde" title="La API confirmó el abono">✓</span><?php endif ?></p>
+        <p><span class="<?= esc(\App\Libraries\Estados::claseSolicitud((string) $solicitud['estado']), 'attr') ?>"><?= esc(\App\Libraries\Estados::solicitud((string) $solicitud['estado'])) ?></span><?php if (in_array((string) $solicitud['estado'], ['aceptada', 'en_aprobacion'], true)) : ?> <span class="chip">No entregada</span><?php endif ?><?php if ($fondo !== null && (string) ($fondo['medio'] ?? '') === 'global' && (int) ($fondo['en_cuenta'] ?? 0) === 1) : ?> <span class="check-verde" title="La API confirmó el abono">✓</span><?php elseif ($fondo !== null && (string) ($fondo['medio'] ?? '') === 'global') : ?> <span class="chip">Abono pendiente</span><?php endif ?></p>
     </div>
     <a class="boton claro" href="<?= base_url('fondos') ?>">Volver</a>
 </header>
@@ -142,6 +142,19 @@
         <?php else : ?>
             <p>Elige la modalidad. La entrega queda ratificada en un segundo paso.</p>
         <?php endif ?>
+    </section>
+<?php endif ?>
+<?php if ($tesoreria && $fondo !== null && (string) ($fondo['medio'] ?? '') === 'global' && (int) ($fondo['en_cuenta'] ?? 0) !== 1) : ?>
+    <section class="caja caja-admin">
+        <div class="caja-cabeza">
+            <h2>Abono en la TD Global</h2>
+            <span>La entrega está ratificada. Falta que la API vea el dinero.</span>
+        </div>
+        <p>Consulta de nuevo la billetera. El check verde aparece cuando el abono del mismo monto está pagado.</p>
+        <form method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/consultar') ?>">
+            <?= csrf_field() ?>
+            <button class="boton" type="submit">Consultar billetera</button>
+        </form>
     </section>
 <?php endif ?>
 <?php if (! empty($puedeRendir) && ! empty($esDueno) && $fondo !== null && (string) $fondo['estado'] === 'abierto') : ?>
