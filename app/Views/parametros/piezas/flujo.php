@@ -2,9 +2,9 @@
     <?= csrf_field() ?>
     <label>Monto máximo de una rendición
         <input name="monto_maximo_rendicion" value="<?= esc($empresa['monto_maximo_rendicion'] ?? '0') ?>">
-        <small>Usa 0 si no hay máximo.</small>
+        <small>Usa 0 si no hay máximo. Si el monto lo supera, la solicitud queda en aprobación y sin entregar.</small>
     </label>
-    <label class="check"><input type="checkbox" name="detener_monto" value="1" <?= (int) ($empresa['detener_monto'] ?? 1) === 1 ? 'checked' : '' ?>> Detener si el monto supera el máximo</label>
+    <input type="hidden" name="detener_monto" value="<?= (int) ($empresa['detener_monto'] ?? 1) === 1 ? '1' : '0' ?>">
     <label class="check"><input type="checkbox" name="detener_tipo" value="1" <?= (int) ($empresa['detener_tipo'] ?? 1) === 1 ? 'checked' : '' ?>> Detener si el tipo de gasto no está permitido</label>
     <label class="check"><input type="checkbox" name="detener_habilitacion" value="1" <?= (int) ($empresa['detener_habilitacion'] ?? 1) === 1 ? 'checked' : '' ?>> Detener si la persona no está habilitada</label>
     <button class="boton" type="submit">Guardar reglas</button>

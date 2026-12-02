@@ -19,10 +19,21 @@ class SolicitudServicio
      *
      * @return array{ok: bool, errores: list<string>, solicitud?: array<string, mixed>}
      */
-    public function pedir(array $usuario, array $empresa, string $motivo, string $montoTexto, int $categoriaId = 0, string $descripcion = ''): array
+    public function pedir(array $usuario, array $empresa, string $motivo, string $montoTexto, int $categoriaId = 0, string $descripcion = '', int $paraId = 0): array
     {
-        if (! Planes::esRendidor($usuario)) {
+        if (! Planes::esRendidor($usuario) && $paraId < 1) {
             return ['ok' => false, 'errores' => [Planes::SIN_MARCA]];
+        }
+        $titular = $usuario;
+        if ($paraId > 0 && $paraId !== (int) $usuario['id']) {
+            if (! Roles::cierraNomina($usuario)) {
+                return ['ok' => false, 'errores' => ['El administrador crea el fondo de otra persona.']];
+            }
+            $otro = model(UsuarioModel::class)->find($paraId);
+            if (! is_array($otro) || (int) $otro['empresa_id'] !== (int) $empresa['id']) {
+                return ['ok' => false, 'errores' => ['Elige a la persona del fondo.']];
+            }
+            $titular = $otro;
         }
         $motivo = trim($motivo);
         $descripcion = trim($descripcion);
@@ -49,18 +60,22 @@ class SolicitudServicio
         }
 
         $ahora    = date('Y-m-d H:i:s');
-        $detencion = $this->detencion($usuario, $empresa, $categoriaId, $monto);
-        $cola     = $detencion === '' ? $this->cola((int) $empresa['id']) : [];
+        $detencion = $this->detencion($titular, $empresa, $categoriaId, $monto);
+        $limite = EntregaFondos::limite($titular, $empresa);
+        $supera = $limite > 0 && $monto > $limite;
+        $cola     = ($detencion === '' && ! $supera && $limite <= 0) ? $this->cola((int) $empresa['id']) : [];
         $primero  = $cola[0] ?? null;
         $estado   = 'aceptada';
         if ($detencion !== '') {
             $estado = 'detenida';
-        } elseif (is_array($primero)) {
+        } elseif ($supera) {
+            $estado = 'en_aprobacion';
+        } elseif ($limite <= 0 && is_array($primero)) {
             $estado = 'en_aceptacion';
         }
         $id = model(SolicitudModel::class)->insert([
             'empresa_id'       => (int) $empresa['id'],
-            'usuario_id'       => (int) $usuario['id'],
+            'usuario_id'       => (int) $titular['id'],
             'categoria_id'     => $categoriaId,
             'motivo'           => $motivo,
             'descripcion'      => $descripcion,
@@ -165,13 +180,45 @@ class SolicitudServicio
      *
      * @return array{ok: bool, errores: list<string>, solicitud?: array<string, mixed>}
      */
-    public function entregar(array $solicitud, array $actor): array
+    public function aprobar(array $solicitud, array $actor): array
+    {
+        if (! Roles::esAdministrador($actor) && ! Roles::cierraNomina($actor)) {
+            return ['ok' => false, 'errores' => ['El administrador aprueba el fondo que supera el límite.']];
+        }
+        if ((string) $solicitud['estado'] !== 'en_aprobacion') {
+            return ['ok' => false, 'errores' => ['Esa solicitud no está en aprobación.']];
+        }
+        model(SolicitudModel::class)->update($solicitud['id'], [
+            'estado'           => 'aceptada',
+            'turno_usuario_id' => null,
+            'turno_orden'      => 0,
+            'detalle'          => '',
+            'resuelta'         => date('Y-m-d H:i:s'),
+        ]);
+
+        return $this->leida((int) $solicitud['id']);
+    }
+
+    /**
+     * @param array<string, mixed> $solicitud
+     * @param array<string, mixed> $actor
+     *
+     * @return array{ok: bool, errores: list<string>, solicitud?: array<string, mixed>}
+     */
+    public function entregar(array $solicitud, array $actor, string $medio = 'mano'): array
     {
         if (! Roles::cierraNomina($actor)) {
             return ['ok' => false, 'errores' => ['Tesorería entrega el fondo.']];
         }
         if ((string) $solicitud['estado'] !== 'aceptada') {
             return ['ok' => false, 'errores' => ['El fondo se entrega cuando la solicitud está aceptada.']];
+        }
+        if (! isset(EntregaFondos::MODOS[$medio])) {
+            return ['ok' => false, 'errores' => ['Elige cómo se entrega el fondo.']];
+        }
+        $persona = model(UsuarioModel::class)->find((int) $solicitud['usuario_id']);
+        if (! is_array($persona) || ! EntregaFondos::permite($persona, $medio)) {
+            return ['ok' => false, 'errores' => ['Esa modalidad está bloqueada para esta persona.']];
         }
         $ahora = date('Y-m-d H:i:s');
         $db    = db_connect();
@@ -185,10 +232,12 @@ class SolicitudServicio
             'saldo'        => $solicitud['monto'],
             'moneda'       => $solicitud['moneda'],
             'estado'       => 'abierto',
+            'medio'        => $medio,
             'creado'       => $ahora,
         ]);
         model(SolicitudModel::class)->update($solicitud['id'], [
             'estado'    => 'entregada',
+            'medio'     => $medio,
             'entregada' => $ahora,
         ]);
         $db->transComplete();
@@ -280,10 +329,6 @@ class SolicitudServicio
      */
     private function detencion(array $usuario, array $empresa, int $categoriaId, float $monto): string
     {
-        $maximo = (float) ($empresa['monto_maximo_rendicion'] ?? 0);
-        if ((int) ($empresa['detener_monto'] ?? 1) === 1 && $maximo > 0 && $monto > $maximo) {
-            return 'Supera el monto máximo de una rendición.';
-        }
         if ($categoriaId > 0 && (int) ($empresa['detener_tipo'] ?? 1) === 1 && ! ParametrosBase::aceptado((int) $empresa['id'], (int) $usuario['id'], $categoriaId)) {
             return 'Ese gasto no está permitido para esta persona.';
         }

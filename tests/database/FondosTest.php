@@ -57,8 +57,7 @@ final class FondosTest extends CIUnitTestCase
         $servicio = new SolicitudServicio();
 
         $sobre = $servicio->pedir($ana, $empresa, 'Viaje largo', '25000', 0, 'Viaje que supera el tope de la rendición');
-        $this->assertSame('detenida', $sobre['solicitud']['estado']);
-        $this->assertSame('Supera el monto máximo de una rendición.', $sobre['solicitud']['detalle']);
+        $this->assertSame('en_aprobacion', $sobre['solicitud']['estado']);
         $this->assertSame(0, (int) $sobre['solicitud']['categoria_id']);
 
         db_connect()->table('gastos_aceptados')->where('categoria_id', $categoria['id'])->delete();
@@ -297,6 +296,60 @@ final class FondosTest extends CIUnitTestCase
         $deAna = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/' . $pedido['solicitud']['id']);
         $this->assertStringNotContainsString('Tu decisión', html_entity_decode($deAna->getBody()));
         $this->assertStringContainsString('Le toca decidir', html_entity_decode($deAna->getBody()));
+    }
+
+    public function testElLimiteApruebaYLaExclusividadBloqueaLaEntrega(): void
+    {
+        [$ana, $empresa] = $this->empresa();
+        $luis = $this->rendidor((int) $empresa['id']);
+        model(EmpresaModel::class)->update($empresa['id'], ['monto_maximo_rendicion' => 10000]);
+        $empresa = model(EmpresaModel::class)->find($empresa['id']);
+        model(UsuarioModel::class)->update($luis['id'], [
+            'entrega_exclusiva' => 1,
+            'entrega_modo'      => 'mano',
+        ]);
+
+        $dentro = (new SolicitudServicio())->pedir($luis, $empresa, 'Dentro del límite', '4000', 0, 'Caja para la semana');
+        $this->assertSame('aceptada', $dentro['solicitud']['estado']);
+
+        $fuera = (new SolicitudServicio())->pedir($ana, $empresa, 'Sobre el límite', '15000', 0, 'Viaje que hay que aprobar', (int) $luis['id']);
+        $this->assertTrue($fuera['ok'], implode(' ', $fuera['errores']));
+        $this->assertSame('en_aprobacion', $fuera['solicitud']['estado']);
+        $this->assertSame((int) $luis['id'], (int) $fuera['solicitud']['usuario_id']);
+
+        $pagina = $this->withSession(['usuario_id' => $ana['id']])->get('fondos');
+        $pagina->assertSee('En aprobación');
+        $pagina->assertSee('Aprobar');
+        $personas = $this->withSession(['usuario_id' => $ana['id']])->get('personas');
+        $personas->assertSee('Exclusividad por razones gerenciales');
+        $personas->assertSee('Abono TD Global');
+        $personas->assertSee('Nómina bancaria');
+        $personas->assertSee('Mano (caja chica)');
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $fuera['solicitud']['id'] . '/aprobar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Solicitud aceptada. Falta entregar el fondo.');
+
+        $seguridad = service('security');
+        $banco = $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $fuera['solicitud']['id'] . '/medio', [
+            'medio' => 'banco',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $banco->assertSessionHas('errores', ['Esa modalidad está bloqueada para esta persona.']);
+
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $fuera['solicitud']['id'] . '/medio', [
+            'medio' => 'mano',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertRedirect();
+        $this->assertSame('entregada', model(SolicitudModel::class)->find($fuera['solicitud']['id'])['estado']);
+        $this->assertSame('mano', model(FondoModel::class)->where('solicitud_id', $fuera['solicitud']['id'])->first()['medio']);
+
+        $vista = $this->withSession(['usuario_id' => $luis['id']])->get('fondos');
+        $vista->assertSee('Efectivo');
+        $vista->assertSee('pestana-off');
+        $vista->assertSee('Sobre el límite');
     }
 
     /**

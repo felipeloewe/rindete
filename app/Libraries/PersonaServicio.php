@@ -36,6 +36,10 @@ class PersonaServicio
         $banco = $this->cuentaBanco((string) ($input['cuenta_banco'] ?? ''), $errores);
         $destino = $this->bancoDestino((string) ($input['banco_destino'] ?? ''), $errores);
         $telefono = $this->telefono($empresa, $input, $errores);
+        $entrega = EntregaFondos::leer($input);
+        if (! $entrega['ok']) {
+            $errores = array_merge($errores, $entrega['errores']);
+        }
         $rol = (string) ($input['rol'] ?? '') === Roles::TESORERO ? Roles::TESORERO : Roles::USUARIO;
         $cupo  = (int) ($empresa['cupo_usuarios'] ?? Planes::USUARIOS);
         if ($rol === Roles::USUARIO && ! Planes::puedeSumarUsuario(Planes::rendidores((int) $empresa['id']), $cupo)) {
@@ -59,6 +63,8 @@ class PersonaServicio
             'puede_rendir_sin_solicitud' => ! empty($input['puede_rendir_sin_solicitud']) ? 1 : 0,
             'rinde'                      => $rol === Roles::TESORERO ? 0 : 1,
             'monto_maximo_rendicion'     => $monto,
+            'entrega_exclusiva'          => $entrega['exclusiva'],
+            'entrega_modo'               => $entrega['modo'],
             'creado'                      => date('Y-m-d H:i:s'),
         ] + PoliticaDatos::marca(), true);
         ParametrosBase::sumarUsuario((int) $empresa['id'], (int) $id);
@@ -93,9 +99,15 @@ class PersonaServicio
         $telefono = array_key_exists('telefono', $input)
             ? $this->telefono($empresa, $input, $errores, (int) $persona['id'])
             : null;
+        $entrega = EntregaFondos::leer($input);
+        if (! $entrega['ok']) {
+            $errores = array_merge($errores, $entrega['errores']);
+        }
         $datos   = [
             'puede_rendir_sin_solicitud' => ! empty($input['puede_rendir_sin_solicitud']) ? 1 : 0,
             'monto_maximo_rendicion'     => $monto,
+            'entrega_exclusiva'          => $entrega['exclusiva'],
+            'entrega_modo'               => $entrega['modo'],
             'id_fiscal'                  => $fiscal,
             'cuenta_banco'               => $banco,
             'activo'                      => (int) $actor['id'] === (int) $persona['id'] ? 1 : (! empty($input['activo']) ? 1 : 0),
