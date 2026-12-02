@@ -14,10 +14,12 @@ use App\Libraries\Roles;
 use App\Libraries\NominaFondos;
 use App\Libraries\Paises;
 use App\Libraries\Sesion;
+use App\Libraries\RendicionServicio;
 use App\Libraries\SolicitudServicio;
 use App\Libraries\TrazadorMedios;
 use App\Models\CategoriaModel;
 use App\Models\FondoModel;
+use App\Models\RendicionModel;
 use App\Models\SolicitudModel;
 use App\Models\TarjetaModel;
 use App\Models\UsuarioModel;
@@ -56,6 +58,17 @@ class Fondos extends BaseController
         foreach ($personas as $persona) {
             $limites[(int) $persona['id']] = EntregaFondos::limite($persona, $empresa);
         }
+        $rendiciones = [];
+        foreach (model(RendicionModel::class)->where('empresa_id', $empresa['id'])->where('fondo_id >', 0)->findAll() as $rendicion) {
+            $rendiciones[(int) $rendicion['fondo_id']] = (int) $rendicion['id'];
+        }
+        $anulables = [];
+        $servicio = new SolicitudServicio();
+        foreach ($solicitudes as $item) {
+            if ((string) $item['estado'] === 'entregada' && $servicio->puedeDeshacerEntrega($item, $usuario)) {
+                $anulables[(int) $item['id']] = true;
+            }
+        }
         $bolsillo = (string) $this->request->getGet('bolsillo');
         if (EntregaFondos::exclusiva($usuario)) {
             $bolsillo = EntregaFondos::modo($usuario);
@@ -82,6 +95,8 @@ class Fondos extends BaseController
             'limites'     => $limites,
             'bolsillo'    => $bolsillo,
             'entrega'     => $usuario,
+            'rendiciones' => $rendiciones,
+            'anulables'   => $anulables,
         ]);
     }
 
@@ -115,6 +130,7 @@ class Fondos extends BaseController
             'nombres'      => $this->nombres((int) $empresa['id']),
             'ruts'         => $this->ruts((int) $empresa['id']),
             'atrasadas'    => $servicio->atrasadas((int) $empresa['id'], $anio, $mes),
+            'sinRatificar' => $servicio->mesesSinRatificar((int) $empresa['id'], $anio, $mes),
             'cuentas'      => $this->cuentasBanco((int) $empresa['id']),
             'bancosPersona'=> $this->bancosPersona((int) $empresa['id']),
             'bancos'       => BancosChile::CODIGOS,
@@ -177,7 +193,7 @@ class Fondos extends BaseController
         }
 
         return redirect()->to($vuelta)
-            ->with('ok', 'Nómina creada. Cada persona queda con su fondo por rendir. El archivo ya se puede descargar.')
+            ->with('ok', 'Nómina creada. Descarga el archivo. El fondo nace cuando ratificas que el banco pagó.')
             ->with('avisos', $resultado['avisos'] ?? []);
     }
 
@@ -315,6 +331,9 @@ class Fondos extends BaseController
             'turno'          => (int) ($solicitud['turno_usuario_id'] ?? 0) === (int) $usuario['id'],
             'tesoreria'      => Roles::cierraNomina($usuario),
             'puedeDeshacer'  => (new SolicitudServicio())->puedeDeshacerEntrega($solicitud, $usuario),
+            'rendicionId'    => $this->rendicionDelFondo(is_array($fondo) ? $fondo : null),
+            'esDueno'        => (int) $solicitud['usuario_id'] === (int) $usuario['id'],
+            'puedeRendir'    => Planes::esRendidor($usuario),
             'persona'        => is_array($persona) ? $persona : $usuario,
             'limite'         => EntregaFondos::limite(is_array($persona) ? $persona : $usuario, $empresa),
         ]);
@@ -371,17 +390,29 @@ class Fondos extends BaseController
             return redirect()->to('/fondos')->with('error', 'No encontramos esa solicitud.');
         }
         $medio = (string) $this->request->getPost('medio');
+        $resultado = (new SolicitudServicio())->elegirMedio($solicitud, $usuario, $medio);
+        if (! $resultado['ok']) {
+            return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
+        }
         if ($medio === 'banco') {
-            $persona = model(UsuarioModel::class)->find((int) $solicitud['usuario_id']);
-            if (! is_array($persona) || ! EntregaFondos::permite($persona, 'banco')) {
-                return redirect()->to('/fondos/' . $id)->with('errores', ['Esa modalidad está bloqueada para esta persona.']);
-            }
-            if ((string) $solicitud['estado'] !== 'aceptada') {
-                return redirect()->to('/fondos/' . $id)->with('errores', ['El fondo se entrega cuando la solicitud está aceptada.']);
-            }
-            model(SolicitudModel::class)->update($id, ['medio' => 'banco']);
+            return redirect()->to('/fondos/nomina')->with('ok', 'Quedó elegida la nómina bancaria. El fondo nace cuando ratificas que el banco pagó.');
+        }
 
-            return redirect()->to('/fondos/nomina')->with('ok', 'Quedó en la nómina bancaria. Se entrega al crearla.');
+        return redirect()->to('/fondos/' . $id)->with('ok', 'Modalidad elegida. Falta ratificar la entrega.');
+    }
+
+    public function ratificar(int $id)
+    {
+        [$usuario, $empresa, $solicitud] = $this->visible($id);
+        if ($solicitud === null || $usuario === null || $empresa === null) {
+            return redirect()->to('/fondos')->with('error', 'No encontramos esa solicitud.');
+        }
+        $medio = (string) ($solicitud['medio'] ?? '');
+        if ($medio === 'banco') {
+            return redirect()->to('/fondos/nomina')->with('ok', 'La nómina bancaria se ratifica en Nómina, cuando el banco pagó.');
+        }
+        if (! isset(EntregaFondos::MODOS[$medio])) {
+            return redirect()->to('/fondos/' . $id)->with('errores', ['Elige la modalidad antes de ratificar la entrega.']);
         }
         $resultado = (new SolicitudServicio())->entregar($solicitud, $usuario, $medio);
         if (! $resultado['ok']) {
@@ -391,10 +422,43 @@ class Fondos extends BaseController
             $this->confirmarGlobal($empresa, (int) $solicitud['usuario_id'], (float) $solicitud['monto'], (string) $solicitud['moneda']);
         }
         $texto = $medio === 'global'
-            ? 'Fondo entregado por TD Global. El check verde aparece cuando la API confirma el abono.'
-            : 'Fondo entregado en mano.';
+            ? 'Entrega ratificada por TD Global. El check verde aparece cuando la API confirma el abono.'
+            : 'Entrega en mano ratificada. Ya se puede rendir el fondo.';
 
         return redirect()->to('/fondos/' . $id)->with('ok', $texto);
+    }
+
+    public function rendir(int $id)
+    {
+        [$usuario, , $solicitud] = $this->visible($id);
+        if ($solicitud === null || $usuario === null) {
+            return redirect()->to('/fondos')->with('error', 'No encontramos esa solicitud.');
+        }
+        $fondo = model(FondoModel::class)->where('solicitud_id', $solicitud['id'])->first();
+        if (! is_array($fondo)) {
+            return redirect()->to('/fondos/' . $id)->with('errores', ['El fondo se rinde cuando la entrega está ratificada.']);
+        }
+        $resultado = (new RendicionServicio())->desdeFondo($usuario, $fondo);
+        if (! $resultado['ok']) {
+            return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to('/rendiciones/' . $resultado['id'])->with('ok', 'Rendición abierta. Suma los gastos legalizados.');
+    }
+
+    public function ratificarNomina(int $id)
+    {
+        [$usuario, $empresa, $anio, $mes] = $this->adminPeriodo(true);
+        if ($usuario === null || $empresa === null) {
+            return $this->soloAdmin();
+        }
+        $resultado = (new NominaFondos())->ratificar((int) $empresa['id'], $id);
+        $vuelta = '/fondos/nomina?anio=' . $anio . '&mes=' . $mes;
+        if (! $resultado['ok']) {
+            return redirect()->to($vuelta)->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to($vuelta)->with('ok', 'Entrega ratificada. Cada persona ya puede rendir su fondo.');
     }
 
     public function entregar(int $id)
@@ -422,7 +486,7 @@ class Fondos extends BaseController
             return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
         }
 
-        return redirect()->to('/fondos/' . $id)->with('ok', 'Entrega deshecha. La solicitud vuelve a estar aceptada y puede entrar a la nómina.');
+        return redirect()->to('/fondos/' . $id)->with('ok', 'Entrega anulada. La solicitud vuelve a estar aceptada y puedes elegir otra modalidad.');
     }
 
     /**
@@ -643,6 +707,19 @@ class Fondos extends BaseController
         }
         (new TrazadorMedios())->incorporar((int) $empresa['id'], (int) $tarjeta['id'], $consulta['movements']);
         (new CuentaGlobal())->confirmarLlegada((int) $empresa['id'], $usuarioId, $monto, $moneda, '');
+    }
+
+    /**
+     * @param array<string, mixed>|null $fondo
+     */
+    private function rendicionDelFondo(?array $fondo): int
+    {
+        if ($fondo === null) {
+            return 0;
+        }
+        $rendicion = model(RendicionModel::class)->where('fondo_id', (int) $fondo['id'])->first();
+
+        return is_array($rendicion) ? (int) $rendicion['id'] : 0;
     }
 
     private function aviso(string $estado): string

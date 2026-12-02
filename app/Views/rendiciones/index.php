@@ -12,8 +12,33 @@
         <a class="boton" href="<?= base_url('rendiciones/nueva') ?>">Nueva rendición</a>
     <?php endif ?>
 </header>
-<?php if (! $autorizada) : ?>
-    <p class="bloque">Para abrir una rendición sin solicitud, la empresa tiene que autorizarte.</p>
+<?php if (($fondos ?? []) !== []) : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Fondos por rendir</h2>
+            <span>El dinero que ya te entregaron.</span>
+        </div>
+        <table class="tabla">
+            <thead><tr><th>Fondo</th><th>Monto</th><th></th></tr></thead>
+            <tbody>
+                <?php foreach ($fondos as $fondo) : ?>
+                    <tr>
+                        <td><?= esc($fondo['motivo']) ?></td>
+                        <td><?= esc(\App\Libraries\Montos::formato((float) $fondo['monto'], (string) ($moneda ?? $fondo['moneda']))) ?></td>
+                        <td>
+                            <form class="plano" method="post" action="<?= base_url('fondos/' . $fondo['solicitud_id'] . '/rendir') ?>">
+                                <?= csrf_field() ?>
+                                <button class="boton" type="submit">Rendir</button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach ?>
+            </tbody>
+        </table>
+    </section>
+<?php endif ?>
+<?php if (! $autorizada && ($fondos ?? []) === []) : ?>
+    <p class="bloque">Para abrir una rendición sin solicitud, la empresa tiene que autorizarte. Si te entregaron un fondo, rendirlo aparece aquí y en Fondos.</p>
 <?php endif ?>
 <?php if ($items === []) : ?>
     <p class="bloque">Todavía no hay rendiciones.</p>

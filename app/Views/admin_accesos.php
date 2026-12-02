@@ -6,6 +6,14 @@
     <strong>Documento único</strong>
     <span>Una forma de pago y aviso a tesorería.</span>
 </a>
+<a class="losa losa-fondos" href="<?= base_url('fondos/nomina') ?>">
+    <strong>Nómina</strong>
+    <span>Archivo del banco y ratificación del pago.</span>
+</a>
+<a class="losa losa-fondos" href="<?= base_url('fondos/pagos') ?>">
+    <strong>Pagos</strong>
+    <span>Pendiente, en el banco y pagado.</span>
+</a>
 <a class="losa losa-fondos" href="<?= base_url('caja') ?>">
     <strong>Caja chica</strong>
     <span>Entrega, centralización y reposición.</span>

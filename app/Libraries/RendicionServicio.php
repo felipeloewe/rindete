@@ -62,6 +62,51 @@ class RendicionServicio
     }
 
     /**
+     * Abre la rendición del fondo entregado. No pide permiso para rendir sin solicitud.
+     *
+     * @param array<string, mixed> $usuario
+     * @param array<string, mixed> $fondo
+     *
+     * @return array{ok: bool, errores: list<string>, id?: int}
+     */
+    public function desdeFondo(array $usuario, array $fondo): array
+    {
+        if (! Planes::esRendidor($usuario)) {
+            return ['ok' => false, 'errores' => [Planes::SIN_MARCA]];
+        }
+        if ((int) $fondo['empresa_id'] !== (int) $usuario['empresa_id'] || (int) $fondo['usuario_id'] !== (int) $usuario['id']) {
+            return ['ok' => false, 'errores' => ['Rinde el fondo que te entregaron.']];
+        }
+        if ((string) $fondo['estado'] !== 'abierto') {
+            return ['ok' => false, 'errores' => ['Este fondo ya no está abierto.']];
+        }
+        $existente = model(RendicionModel::class)->where('fondo_id', (int) $fondo['id'])->first();
+        if (is_array($existente)) {
+            return ['ok' => true, 'errores' => [], 'id' => (int) $existente['id']];
+        }
+        $titulo = trim((string) $fondo['motivo']);
+        if ($titulo === '') {
+            $titulo = 'Rendición del fondo';
+        }
+
+        $id = model(RendicionModel::class)->insert([
+            'empresa_id'       => (int) $usuario['empresa_id'],
+            'usuario_id'       => (int) $usuario['id'],
+            'titulo'           => mb_substr($titulo, 0, 140),
+            'nota'             => '',
+            'estado'           => 'abierta',
+            'creada'           => date('Y-m-d H:i:s'),
+            'enviada'          => null,
+            'origen'           => 'fondo',
+            'fondo_id'         => (int) $fondo['id'],
+            'monto_por_rendir' => (float) $fondo['monto'],
+            'monto_maximo'     => 0,
+        ], true);
+
+        return ['ok' => true, 'errores' => [], 'id' => (int) $id];
+    }
+
+    /**
      * @param array<string, mixed> $rendicion
      * @param array<string, mixed> $gasto
      *

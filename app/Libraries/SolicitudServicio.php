@@ -246,6 +246,39 @@ class SolicitudServicio
     }
 
     /**
+     * Elige la modalidad. No entrega el dinero: eso lo hace la ratificación.
+     *
+     * @param array<string, mixed> $solicitud
+     * @param array<string, mixed> $actor
+     *
+     * @return array{ok: bool, errores: list<string>, solicitud?: array<string, mixed>}
+     */
+    public function elegirMedio(array $solicitud, array $actor, string $medio): array
+    {
+        if (! Roles::cierraNomina($actor)) {
+            return ['ok' => false, 'errores' => ['Tesorería elige la modalidad de entrega.']];
+        }
+        if ((string) $solicitud['estado'] !== 'aceptada') {
+            return ['ok' => false, 'errores' => ['La modalidad se elige cuando la solicitud está aceptada y sin entregar.']];
+        }
+        if (! isset(EntregaFondos::MODOS[$medio])) {
+            return ['ok' => false, 'errores' => ['Elige cómo se entrega el fondo.']];
+        }
+        $persona = model(UsuarioModel::class)->find((int) $solicitud['usuario_id']);
+        if (! is_array($persona) || ! EntregaFondos::permite($persona, $medio)) {
+            return ['ok' => false, 'errores' => ['Esa modalidad está bloqueada para esta persona.']];
+        }
+        $cerrada = $this->nominaCerrada((int) $solicitud['id']);
+        if ($cerrada !== null) {
+            return ['ok' => false, 'errores' => [$cerrada]];
+        }
+        $this->sacarDeNominaAbierta((int) $solicitud['id']);
+        model(SolicitudModel::class)->update($solicitud['id'], ['medio' => $medio]);
+
+        return $this->leida((int) $solicitud['id']);
+    }
+
+    /**
      * @param array<string, mixed> $solicitud
      * @param array<string, mixed> $actor
      */
@@ -274,13 +307,48 @@ class SolicitudServicio
         if (is_array($fondo)) {
             model(FondoModel::class)->delete($fondo['id']);
         }
+        $this->sacarDeNominaAbierta((int) $solicitud['id']);
         model(SolicitudModel::class)->update($solicitud['id'], [
             'estado'    => 'aceptada',
+            'medio'     => '',
             'entregada' => null,
         ]);
         $db->transComplete();
 
         return $this->leida((int) $solicitud['id']);
+    }
+
+    private function nominaCerrada(int $solicitudId): ?string
+    {
+        $lineas = db_connect()->table('nomina_lineas')->where('solicitud_id', $solicitudId)->get()->getResultArray();
+        foreach ($lineas as $linea) {
+            $nomina = db_connect()->table('nominas')->where('id', (int) $linea['nomina_id'])->get()->getRowArray();
+            if (! is_array($nomina)) {
+                continue;
+            }
+            if (in_array((string) $nomina['estado'], ['confirmada', 'consumida', 'validada'], true)) {
+                return 'El banco ya registró esta nómina. No se puede cambiar la entrega.';
+            }
+        }
+
+        return null;
+    }
+
+    private function sacarDeNominaAbierta(int $solicitudId): void
+    {
+        $db = db_connect();
+        $lineas = $db->table('nomina_lineas')->where('solicitud_id', $solicitudId)->get()->getResultArray();
+        foreach ($lineas as $linea) {
+            $nominaId = (int) $linea['nomina_id'];
+            $nomina = $db->table('nominas')->where('id', $nominaId)->get()->getRowArray();
+            if (is_array($nomina) && in_array((string) $nomina['estado'], ['confirmada', 'consumida', 'validada'], true)) {
+                continue;
+            }
+            $db->table('nomina_lineas')->where('id', (int) $linea['id'])->delete();
+            if ($nominaId > 0 && $db->table('nomina_lineas')->where('nomina_id', $nominaId)->countAllResults() === 0) {
+                $db->table('nominas')->where('id', $nominaId)->delete();
+            }
+        }
     }
 
     /**
@@ -295,9 +363,9 @@ class SolicitudServicio
         if ((string) $solicitud['estado'] !== 'entregada') {
             return 'Solo se deshace una entrega que ya quedó marcada.';
         }
-        $enNomina = db_connect()->table('nomina_lineas')->where('solicitud_id', (int) $solicitud['id'])->countAllResults();
-        if ($enNomina > 0) {
-            return 'Esta solicitud está en una nómina. No se puede devolver a por entregar.';
+        $cerrada = $this->nominaCerrada((int) $solicitud['id']);
+        if ($cerrada !== null) {
+            return $cerrada;
         }
         $fondo = model(FondoModel::class)->where('solicitud_id', $solicitud['id'])->first();
         if (! is_array($fondo)) {

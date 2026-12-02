@@ -57,6 +57,8 @@ class Rendiciones extends BaseController
             'totales'    => $totales,
             'nombres'    => $nombres,
             'autorizada' => RendicionDirecta::autorizada($usuario),
+            'fondos'     => (new SaldoRendicion())->fondosLibres((int) $empresa['id'], (int) $usuario['id']),
+            'moneda'     => $monedaEmpresa,
         ]);
     }
 

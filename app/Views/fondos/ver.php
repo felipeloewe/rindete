@@ -84,11 +84,11 @@
             <h2>La entrega quedó marcada</h2>
             <span>El dinero no salió por la nómina.</span>
         </div>
-        <p>Si nadie entregó este fondo, vuelve a dejar la solicitud aceptada. Desaparece el fondo por rendir y puede entrar a la nómina del mes en que se aceptó.</p>
+        <p>Si el dinero no salió, anula la entrega. La solicitud vuelve a aceptada y puedes elegir otra modalidad.</p>
         <div class="acciones">
             <form class="plano" method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/deshacer') ?>">
                 <?= csrf_field() ?>
-                <button class="boton claro" type="submit">Volver a por entregar</button>
+                <button class="boton claro" type="submit">Anular entrega</button>
             </form>
         </div>
     </section>
@@ -110,10 +110,11 @@
     </section>
 <?php endif ?>
 <?php if ($tesoreria && $solicitud['estado'] === 'aceptada') : ?>
-    <section class="caja caja-admin">
+    <?php $medioElegido = (string) ($solicitud['medio'] ?? ''); ?>
+    <section class="caja caja-admin" id="entrega">
         <div class="caja-cabeza">
-            <h2>Entrega</h2>
-            <span>Aceptada, no entregada.</span>
+            <h2>Forma de entrega</h2>
+            <span><?= esc(\App\Libraries\EntregaFondos::MODOS[$medioElegido] ?? 'Sin elegir') ?>. Se puede cambiar hasta ratificar.</span>
         </div>
         <div class="acciones">
             <?php foreach (\App\Libraries\EntregaFondos::MODOS as $clave => $texto) : ?>
@@ -121,10 +122,44 @@
                 <form class="plano" method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/medio') ?>">
                     <?= csrf_field() ?>
                     <input type="hidden" name="medio" value="<?= esc($clave) ?>">
-                    <button class="boton<?= $clave === 'mano' ? ' claro' : '' ?>" type="submit"><?= esc($texto) ?></button>
+                    <button class="boton<?= $medioElegido === $clave ? '' : ' claro' ?>" type="submit"><?= esc($texto) ?></button>
                 </form>
             <?php endforeach ?>
         </div>
+        <?php if ($medioElegido === 'banco') : ?>
+            <p>Entra a la nómina. El fondo nace cuando ratificas que el banco pagó.</p>
+            <p><a class="boton" href="<?= base_url('fondos/nomina') ?>">Ir a la nómina</a></p>
+        <?php elseif (isset(\App\Libraries\EntregaFondos::MODOS[$medioElegido])) : ?>
+            <form method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/ratificar') ?>">
+                <?= csrf_field() ?>
+                <button class="boton" type="submit">Ratificar entrega</button>
+            </form>
+        <?php else : ?>
+            <p>Elige la modalidad. La entrega queda ratificada en un segundo paso.</p>
+        <?php endif ?>
+    </section>
+<?php endif ?>
+<?php if (! empty($puedeRendir) && ! empty($esDueno) && $fondo !== null && (string) $fondo['estado'] === 'abierto') : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Rendir</h2>
+            <span>Suma los gastos legalizados a este fondo.</span>
+        </div>
+        <?php if ((int) ($rendicionId ?? 0) > 0) : ?>
+            <a class="boton" href="<?= base_url('rendiciones/' . $rendicionId) ?>">Ver rendición</a>
+        <?php else : ?>
+            <form method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/rendir') ?>">
+                <?= csrf_field() ?>
+                <button class="boton" type="submit">Rendir este fondo</button>
+            </form>
+        <?php endif ?>
+    </section>
+<?php elseif (! empty($esDueno) && in_array((string) $solicitud['estado'], ['aceptada', 'en_aprobacion'], true)) : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Rendir</h2>
+        </div>
+        <p>Cuando se ratifique la entrega, aquí podrás rendir el fondo con los gastos legalizados.</p>
     </section>
 <?php endif ?>
 <?= $this->endSection() ?>

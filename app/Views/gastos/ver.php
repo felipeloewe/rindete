@@ -43,6 +43,8 @@
     <?php endif ?>
     <?php if ((int) ($gasto['rendicion_id'] ?? 0) > 0) : ?>
         <p><a href="<?= base_url('rendiciones/' . $gasto['rendicion_id']) ?>">Ver rendición</a></p>
+    <?php elseif ((string) $gasto['estado'] === 'legalizado') : ?>
+        <p>Este gasto está legalizado. Para rendirlo, abre el fondo en <a href="<?= base_url('fondos') ?>">Fondos</a> y usa Rendir.</p>
     <?php endif ?>
     <?php if ($gasto['comprobante'] !== '') : ?>
         <p><a href="<?= base_url('gastos/' . $gasto['id'] . '/comprobante') ?>">Ver comprobante</a></p>

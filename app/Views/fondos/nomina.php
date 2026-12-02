@@ -29,7 +29,7 @@
 <header class="pagina">
     <div>
         <h1>Nómina de fondos por rendir</h1>
-        <p>Junta a los beneficiarios en un archivo. El banco y la cuenta desde la que sale el dinero se eligen al subirlo. Al crearla, cada persona queda con su fondo por rendir.</p>
+        <p>Junta a los beneficiarios en un archivo. Crear la nómina no entrega el dinero: el fondo nace cuando ratificas que el banco pagó.</p>
     </div>
     <div class="lado">
         <span class="rol rol-admin"><?= esc($marca ?? 'Administración') ?></span>
@@ -56,6 +56,19 @@
         <button class="boton" type="submit">Ver</button>
     </form>
 </section>
+<?php if (($sinRatificar ?? []) !== []) : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Nóminas sin ratificar</h2>
+            <span>El archivo existe. El fondo todavía no.</span>
+        </div>
+        <div class="saltos">
+            <?php foreach ($sinRatificar as $grupo) : ?>
+                <a href="<?= base_url('fondos/nomina?anio=' . $grupo['anio'] . '&mes=' . $grupo['mes']) ?>"><?= esc($meses[$grupo['mes']] . ' ' . $grupo['anio']) ?></a>
+            <?php endforeach ?>
+        </div>
+    </section>
+<?php endif ?>
 <?php if ($atrasadas !== []) : ?>
     <section class="caja">
         <div class="caja-cabeza">
@@ -233,6 +246,14 @@
             <h2>Nómina creada · <?= esc($periodo) ?></h2>
             <span><?= esc(\App\Libraries\Estados::nomina((string) $nomina['estado'])) ?><?= ($nomina['erp_ref'] ?? '') !== '' ? ' · ' . esc((string) $nomina['erp_ref']) : '' ?></span>
         </div>
+        <?php if (in_array((string) $nomina['estado'], ['en_banco', 'cerrada'], true)) : ?>
+            <form method="post" action="<?= base_url('fondos/nomina/' . $nomina['id'] . '/ratificar') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="anio" value="<?= esc((string) $anio) ?>">
+                <input type="hidden" name="mes" value="<?= esc((string) $mes) ?>">
+                <button class="boton" type="submit">Ratificar entrega</button>
+            </form>
+        <?php endif ?>
         <?php if ($chile) : ?>
             <p><a class="boton claro" href="<?= base_url('fondos/nomina/' . $nomina['id'] . '/archivo') ?>">Descargar archivo</a></p>
         <?php endif ?>
