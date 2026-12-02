@@ -131,7 +131,7 @@ class Cpanel:
         head = (
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"dir\"\r\n\r\n{directory}\r\n"
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"file-1\"; filename=\"{filename}\"\r\n"
-            "Content-Type: application/zip\r\n\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n"
         ).encode()
         body = head + payload + f"\r\n--{boundary}--\r\n".encode()
         result = self.call(
@@ -142,7 +142,10 @@ class Cpanel:
             timeout=180,
         )
         if not isinstance(result, dict) or result.get("status") != 1:
-            raise SystemExit("No se pudo subir el archivo")
+            detail = result if isinstance(result, dict) else {}
+            uploads = ((detail.get("data") or {}).get("uploads") or []) if isinstance(detail.get("data"), dict) else []
+            reason = uploads[0].get("reason") if uploads else (detail.get("errors") or "sin detalle")
+            raise SystemExit(f"No se pudo subir el archivo: {reason}")
 
     def read(self, directory: str, filename: str) -> str | None:
         result = self.call("/execute/Fileman/get_file_content", {"dir": directory, "file": filename})
@@ -171,8 +174,9 @@ def publish(token: str, archive: Path) -> None:
         result = api.fileop(op="trash", sourcefiles=f"public_html/app.rindete.cl/{relative}")
         print(f"trash {relative} {fileop_ok(result)}")
 
-    remote_zip = "tmp/rindete-ci.zip"
-    api.upload(f"{HOME}/tmp", "rindete-ci.zip", archive.read_bytes())
+        nombre = "rindete-ci-" + secrets.token_hex(4) + ".zip"
+        remote_zip = f"tmp/{nombre}"
+        api.upload(f"{HOME}/tmp", nombre, archive.read_bytes())
     extracted = api.fileop(op="extract", sourcefiles=remote_zip, destfiles=APP_DIR)
     print(f"extract {fileop_ok(extracted)}")
     api.fileop(op="trash", sourcefiles=remote_zip)
