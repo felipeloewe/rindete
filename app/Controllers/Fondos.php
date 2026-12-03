@@ -245,7 +245,17 @@ class Fondos extends BaseController
             if (! $consulta['ok']) {
                 return redirect()->to($vuelta)->with('error', $consulta['errores'][0]);
             }
-            $porBilletera[$billetera] = $consulta['movements'];
+            $montos = [];
+            $monedaLinea = 'CLP';
+            foreach ($nomina['lineas'] as $lineaMonto) {
+                if (trim((string) ($lineaMonto['billetera'] ?? '')) !== $billetera) {
+                    continue;
+                }
+                $montos[] = (float) $lineaMonto['monto'];
+                $monedaLinea = (string) $lineaMonto['moneda'];
+            }
+            $unido = $cuentas->unirPrincipal((int) $empresa['id'], $billetera, $montos, $monedaLinea, $consulta['movements'], $periodo[0], $periodo[1]);
+            $porBilletera[$billetera] = $unido['movements'];
             $tarjeta = model(TarjetaModel::class)
                 ->where('empresa_id', $empresa['id'])
                 ->where('emisor', 'global66')
@@ -748,13 +758,20 @@ class Fondos extends BaseController
             return $vacio;
         }
         (new TrazadorMedios())->incorporar((int) $empresa['id'], (int) $tarjeta['id'], $consulta['movements']);
-        $confirmada = $cuentas->marcarSiLlego((int) $empresa['id'], $usuarioId, $monto, $moneda, $consulta['movements']) !== null;
+        $unido = $cuentas->unirPrincipal((int) $empresa['id'], (string) $tarjeta['billetera'], [$monto], $moneda, $consulta['movements'], $desde, $hasta);
+        $confirmada = $cuentas->marcarSiLlego((int) $empresa['id'], $usuarioId, $monto, $moneda, $unido['movements']) !== null;
+        $detalle = '';
+        if (! $confirmada) {
+            $detalle = $unido['detalle'] !== ''
+                ? $unido['detalle']
+                : $cuentas->explicarConsulta((string) $tarjeta['billetera'], $monto, $moneda, $unido['movements'], $desde, $hasta);
+        }
 
         return [
             'ok'         => true,
             'confirmada' => $confirmada,
             'errores'    => [],
-            'detalle'    => $confirmada ? '' : $cuentas->explicarConsulta((string) $tarjeta['billetera'], $monto, $moneda, $consulta['movements'], $desde, $hasta),
+            'detalle'    => $detalle,
         ];
     }
 

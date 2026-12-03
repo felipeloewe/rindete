@@ -152,6 +152,124 @@ class CuentaGlobal
     }
 
     /**
+     * Si la billetera no trae el abono, lo suma desde la cuenta principal cuando el saldo ya lo cubre.
+     * Global66 deja el P2P en la principal y la billetera secundaria a veces no lista movimientos.
+     *
+     * @param list<float>                    $montos
+     * @param list<array<string, mixed>>     $movements
+     *
+     * @return array{movements: list<array<string, mixed>>, detalle: string}
+     */
+    public function unirPrincipal(int $empresaId, string $billetera, array $montos, string $moneda, array $movements, string $desde, string $hasta): array
+    {
+        $igual = ['movements' => $movements, 'detalle' => ''];
+        $moneda = strtoupper(substr(trim($moneda), 0, 3));
+        $usados = $this->tracksUsados($empresaId);
+        $pendientes = [];
+        foreach ($montos as $monto) {
+            $calce = $this->abonoQueCalza($movements, (float) $monto, $moneda, $usados);
+            if ($calce === null) {
+                $pendientes[] = (float) $monto;
+                continue;
+            }
+            $usados[$calce['track']] = true;
+            $usados[$calce['movimiento']] = true;
+        }
+        if ($pendientes === []) {
+            return $igual;
+        }
+        $cuentas = $this->cuentasDe($empresaId);
+        if (! $cuentas['ok']) {
+            return $igual;
+        }
+        $saldo = null;
+        $principal = '';
+        foreach ($cuentas['cuentas'] as $cuenta) {
+            if ($cuenta['walletId'] === $billetera) {
+                $saldo = $cuenta['balance'];
+            }
+            if ($cuenta['principal'] && $cuenta['currency'] === $moneda && $principal === '') {
+                $principal = $cuenta['walletId'];
+            }
+        }
+        if ($principal === '' || $principal === $billetera || $saldo === null) {
+            return $igual;
+        }
+        $enPrincipal = $this->movimientos($empresaId, $principal, $desde, $hasta);
+        if (! $enPrincipal['ok']) {
+            return $igual;
+        }
+        $disponible = $saldo;
+        $usadosLocal = $usados;
+        $sumar = [];
+        $sinSaldo = false;
+        foreach ($pendientes as $monto) {
+            $calce = $this->abonoQueCalza($enPrincipal['movements'], $monto, $moneda, $usadosLocal);
+            if ($calce === null) {
+                continue;
+            }
+            if ($disponible + 0.009 < $monto) {
+                $sinSaldo = true;
+                continue;
+            }
+            foreach ($enPrincipal['movements'] as $movimiento) {
+                if (! is_array($movimiento) || trim((string) ($movimiento['id'] ?? '')) !== $calce['movimiento']) {
+                    continue;
+                }
+                if ($this->abonoQueCalza([$movimiento], $monto, $moneda, []) === null) {
+                    continue;
+                }
+                $sumar[] = $movimiento;
+                break;
+            }
+            $disponible -= $monto;
+            $usadosLocal[$calce['track']] = true;
+            $usadosLocal[$calce['movimiento']] = true;
+        }
+        if ($sumar !== []) {
+            return ['movements' => array_merge($movements, $sumar), 'detalle' => ''];
+        }
+        $base = $this->explicarConsulta($billetera, $pendientes[0], $moneda, $movements, $desde, $hasta);
+        if ($sinSaldo) {
+            return [
+                'movements' => $movements,
+                'detalle'   => $base . ' En la cuenta principal ' . $principal . ' está ese abono, y el saldo de la billetera es ' . Montos::formato($saldo, $moneda) . '.',
+            ];
+        }
+
+        return [
+            'movements' => $movements,
+            'detalle'   => $base . ' En la cuenta principal ' . $principal . ' tampoco hay un abono de ese monto.',
+        ];
+    }
+
+    /**
+     * @return array{ok: bool, errores: list<string>, cuentas: list<array{walletId: string, currency: string, principal: bool, balance: float}>}
+     */
+    private function cuentasDe(int $empresaId): array
+    {
+        $conexion = new MediosConexion();
+        $medio = $conexion->de($empresaId, 'global66');
+        if (! $conexion->validada($medio) || ! is_array($medio)) {
+            return ['ok' => false, 'errores' => ['Primero valida la API de Global66 en Integraciones.'], 'cuentas' => []];
+        }
+        $consulta = service('global66')->cuentas($conexion->tokenConsulta($medio));
+        if (! $consulta['ok'] && (int) ($consulta['codigo'] ?? 0) === 401) {
+            $nuevo = service('global66')->probar((string) ($medio['client_id'] ?? ''), $conexion->clientSecret($medio));
+            if (! $nuevo['ok']) {
+                return ['ok' => false, 'errores' => $nuevo['errores'], 'cuentas' => []];
+            }
+            $conexion->guardarConsulta((int) $medio['id'], $nuevo['token']);
+            $consulta = service('global66')->cuentas($nuevo['token']);
+        }
+        if (! $consulta['ok']) {
+            return ['ok' => false, 'errores' => $consulta['errores'], 'cuentas' => []];
+        }
+
+        return ['ok' => true, 'errores' => [], 'cuentas' => $consulta['cuentas']];
+    }
+
+    /**
      * Dice qué pidió la consulta y por qué ningún abono calzó.
      *
      * @param list<array<string, mixed>> $movimientos
@@ -177,7 +295,7 @@ class CuentaGlobal
         if ($desde !== '' && $hasta !== '') {
             $rango = ' entre el ' . $this->diaVisible($desde) . ' y el ' . $this->diaVisible($hasta);
         }
-        $texto = 'Consulté la billetera ' . $billetera . $rango . '. Tiene que ser un abono pagado de ' . $esperado . '.';
+        $texto = 'Consulté la billetera ' . $billetera . $rango . '. Tiene que ser un abono pagado o aceptado de ' . $esperado . '.';
         if ($vistos === []) {
             return $texto . ' Global66 no trajo abonos en ese período.';
         }
@@ -275,7 +393,7 @@ class CuentaGlobal
             if (str_contains($tipo, 'FEE') || $tipo === 'GMF_FEE' || $tipo === 'EXCHANGE') {
                 continue;
             }
-            if (strtoupper((string) ($movimiento['status'] ?? '')) !== 'PAID') {
+            if (! $this->abonoListo($movimiento)) {
                 continue;
             }
             $valor = abs((float) ($movimiento['amount'] ?? 0));
@@ -296,6 +414,16 @@ class CuentaGlobal
         }
 
         return null;
+    }
+
+    /**
+     * @param array<string, mixed> $movimiento
+     */
+    private function abonoListo(array $movimiento): bool
+    {
+        $estado = strtoupper(trim((string) ($movimiento['status'] ?? '')));
+
+        return $estado === 'PAID' || $estado === 'ACCEPTED_BY_INITIATOR';
     }
 
     /**

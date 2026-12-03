@@ -62,6 +62,44 @@ class Global66Cuenta
     }
 
     /**
+     * Lee las cuentas de la empresa con el token que ya está guardado.
+     *
+     * @return array{ok: bool, errores: list<string>, codigo: int, cuentas: list<array{walletId: string, currency: string, principal: bool, balance: float}>}
+     */
+    public function cuentas(string $token): array
+    {
+        $token = trim($token);
+        if ($token === '') {
+            return ['ok' => false, 'errores' => ['Falta el token de consulta de Global66.'], 'codigo' => 401, 'cuentas' => []];
+        }
+        $lista = $this->enviar('GET', '/b2b/accounts', null, $token);
+        $codigo = (int) $lista['codigo'];
+        if ($codigo === 401) {
+            return ['ok' => false, 'errores' => ['Global66 rechazó el token.'], 'codigo' => 401, 'cuentas' => []];
+        }
+        if ($codigo === 403) {
+            return ['ok' => false, 'errores' => ['Global66 rechazó la IP de salida. Revísala en la credencial.'], 'codigo' => 403, 'cuentas' => []];
+        }
+        if ($codigo < 200 || $codigo >= 300 || ! is_array($lista['json'])) {
+            return ['ok' => false, 'errores' => ['Global66 no entregó las cuentas de la empresa.'], 'codigo' => $codigo, 'cuentas' => []];
+        }
+        $cuentas = [];
+        foreach ($lista['json']['accounts'] ?? [] as $cuenta) {
+            if (! is_array($cuenta) || ! isset($cuenta['walletId'])) {
+                continue;
+            }
+            $cuentas[] = [
+                'walletId'  => (string) $cuenta['walletId'],
+                'currency'  => strtoupper(substr((string) ($cuenta['currency'] ?? ''), 0, 3)),
+                'principal' => filter_var($cuenta['isPrincipal'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                'balance'   => (float) ($cuenta['balance'] ?? 0),
+            ];
+        }
+
+        return ['ok' => true, 'errores' => [], 'codigo' => $codigo, 'cuentas' => $cuentas];
+    }
+
+    /**
      * @return array{ok: bool, errores: list<string>, movements: list<array<string, mixed>>, totalPages: int, codigo: int}
      */
     public function consultar(string $token, string $billetera, string $desde = '', string $hasta = ''): array

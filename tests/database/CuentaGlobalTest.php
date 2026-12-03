@@ -515,7 +515,7 @@ final class CuentaGlobalTest extends CIUnitTestCase
         $vigente = model(SolicitudModel::class)->find($pedido['solicitud']['id']);
         $diaPedido = date('d/m/Y', strtotime((string) $vigente['creada']));
         $diaEntrega = date('d/m/Y', strtotime((string) $vigente['entregada']));
-        $detalle = 'Consulté la billetera 111 entre el ' . $diaPedido . ' y el ' . $diaEntrega . '. Tiene que ser un abono pagado de CLP 15.000. Global66 no trajo abonos en ese período.';
+        $detalle = 'Consulté la billetera 111 entre el ' . $diaPedido . ' y el ' . $diaEntrega . '. Tiene que ser un abono pagado o aceptado de CLP 15.000. Global66 no trajo abonos en ese período.';
         $ratificada->assertSessionHas('ok', 'Entrega ratificada por TD Global. ' . $detalle);
         $desde = date('Y-m-d', strtotime((string) $vigente['creada']));
         $hasta = date('Y-m-d', strtotime((string) $vigente['entregada']));
@@ -598,6 +598,104 @@ final class CuentaGlobalTest extends CIUnitTestCase
         $confirmada = $this->withSession(['usuario_id' => $ana['id']])->get('fondos/' . $pedido['solicitud']['id']);
         $confirmada->assertSee('✓');
         $confirmada->assertDontSee('Consultar billetera');
+    }
+
+    public function testElAbonoAceptadoEnLaCuentaPrincipalConfirmaLaBilletera(): void
+    {
+        $seguridad = service('security');
+        $this->post('registro', [
+            'pais'      => 'CL',
+            'empresa'   => 'Acme SpA',
+            'id_fiscal' => '12.345.678-5',
+            'nombre'    => 'Ana Pérez',
+            'email'     => 'ana@acme.test',
+            'password'  => 'clave-segura',
+            'acepta_politica' => '1',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $ana = model(UsuarioModel::class)->porEmail('ana@acme.test');
+        model(EmpresaModel::class)->update($ana['empresa_id'], ['monto_maximo_rendicion' => 20000]);
+        $empresa = model(EmpresaModel::class)->find($ana['empresa_id']);
+        $alta = (new PersonaServicio())->crear($empresa, [
+            'nombre'          => 'Luis Soto',
+            'email'           => 'luis@acme.test',
+            'password'        => 'clave-segura',
+            'acepta_politica' => '1',
+            'id_fiscal'       => '11.111.111-1',
+        ]);
+        $this->assertTrue($alta['ok'], implode(' ', $alta['errores']));
+        $luis = model(UsuarioModel::class)->porEmail('luis@acme.test');
+        $pedido = (new SolicitudServicio())->pedir($ana, $empresa, 'Fondo de diciembre', '15000', 0, 'Caja de la TD Global', (int) $luis['id']);
+        $this->assertTrue($pedido['ok'], implode(' ', $pedido['errores']));
+        $this->apiValidada((int) $ana['id']);
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('personas/' . $luis['id'], [
+            'id_fiscal'        => '11.111.111-1',
+            'activo'           => '1',
+            'global_cliente'   => '2000000584',
+            'global_billetera' => '111',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'Datos de la persona guardados.');
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/medio', [
+            'medio' => 'global',
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $deposito = [
+            'id'           => 14055549,
+            'amount'       => 15000,
+            'status'       => 'ACCEPTED_BY_INITIATOR',
+            'type'         => 'OTHER_RECEIVED',
+            'typeMovement' => 'DEPOSIT',
+            'category'     => 'P2P',
+            'currencyCode' => 'CLP',
+            'date'         => date('c'),
+        ];
+        $salida = $deposito;
+        $salida['type'] = 'OTHER_SENT';
+        $salida['typeMovement'] = 'WITHDRAWAL';
+        $saldo = 0.0;
+        \Config\Services::injectMock('global66', new Global66Cuenta(static function (string $metodo, string $ruta, ?string $cuerpo, ?string $token) use (&$saldo, $deposito, $salida): array {
+            unset($metodo, $cuerpo, $token);
+            if ($ruta === '/b2b/accounts') {
+                return ['codigo' => 200, 'json' => ['accounts' => [
+                    ['walletId' => 111, 'currency' => 'CLP', 'isPrincipal' => false, 'balance' => $saldo],
+                    ['walletId' => 2257449, 'currency' => 'CLP', 'isPrincipal' => true, 'balance' => 74430],
+                ]]];
+            }
+            if (str_starts_with($ruta, '/b2b/movements/111')) {
+                return ['codigo' => 200, 'json' => ['movements' => [], 'totalPages' => 1]];
+            }
+            if (str_starts_with($ruta, '/b2b/movements/2257449')) {
+                return ['codigo' => 200, 'json' => ['movements' => [$deposito, $salida], 'totalPages' => 1]];
+            }
+
+            return ['codigo' => 404, 'json' => null];
+        }));
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/ratificar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $fondo = model(FondoModel::class)->where('solicitud_id', $pedido['solicitud']['id'])->first();
+        $this->assertSame(0, (int) $fondo['en_cuenta']);
+        $vigente = model(SolicitudModel::class)->find($pedido['solicitud']['id']);
+        $diaPedido = date('d/m/Y', strtotime((string) $vigente['creada']));
+        $diaEntrega = date('d/m/Y', strtotime((string) $vigente['entregada']));
+        $seguridad = service('security');
+        $corto = $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/consultar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ]);
+        $corto->assertSessionHas('ok', 'Consulté la billetera 111 entre el ' . $diaPedido . ' y el ' . $diaEntrega . '. Tiene que ser un abono pagado o aceptado de CLP 15.000. Global66 no trajo abonos en ese período. En la cuenta principal 2257449 está ese abono, y el saldo de la billetera es CLP 0.');
+        $this->assertSame(0, (int) model(FondoModel::class)->find($fondo['id'])['en_cuenta']);
+
+        $saldo = 15000.0;
+        $seguridad = service('security');
+        $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/consultar', [
+            $seguridad->getTokenName() => $seguridad->getHash(),
+        ])->assertSessionHas('ok', 'La API confirmó el abono en la TD Global.');
+        $fondo = model(FondoModel::class)->find($fondo['id']);
+        $this->assertSame(1, (int) $fondo['en_cuenta']);
+        $this->assertSame('14055549', (string) $fondo['track_id']);
     }
 
     protected function tearDown(): void
