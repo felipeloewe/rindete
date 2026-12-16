@@ -157,6 +157,50 @@
         </form>
     </section>
 <?php endif ?>
+<?php if (($tesoreria || (! empty($esDueno) && ! empty($puedeRendir))) && $fondo !== null && (string) ($fondo['medio'] ?? '') === 'global' && (string) $fondo['estado'] === 'abierto') : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Cargos de la tarjeta</h2>
+            <span>Se asocian a un gasto de este fondo.</span>
+        </div>
+        <p>Trae los movimientos desde que se entregó el fondo. Un traspaso entre cuentas de Global66 no es un gasto. El cargo de la tarjeta sí: eliges la categoría y queda en la rendición, todavía sin comprobante.</p>
+        <form method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/movimientos') ?>">
+            <?= csrf_field() ?>
+            <button class="boton" type="submit">Traer movimientos</button>
+        </form>
+        <?php if (($cargos ?? []) === []) : ?>
+            <p>No hay cargos de la tarjeta pendientes en este fondo.</p>
+        <?php else : ?>
+            <table class="tabla">
+                <thead><tr><th>Fecha</th><th>Movimiento</th><th>Monto</th><th></th></tr></thead>
+                <tbody>
+                    <?php foreach ($cargos as $cargo) : ?>
+                        <tr>
+                            <td><?= esc(date('d/m/Y', strtotime((string) $cargo['ocurrido']))) ?></td>
+                            <td><?= esc((string) $cargo['detalle']) ?></td>
+                            <td><?= esc(\App\Libraries\Montos::formato((float) $cargo['monto'], (string) $cargo['moneda'])) ?></td>
+                            <td>
+                                <?php if (($categorias ?? []) === []) : ?>
+                                    <span>Falta una categoría de gasto.</span>
+                                <?php else : ?>
+                                    <form method="post" action="<?= base_url('fondos/' . $solicitud['id'] . '/movimientos/' . $cargo['id'] . '/rendir') ?>">
+                                        <?= csrf_field() ?>
+                                        <select name="categoria_id">
+                                            <?php foreach ($categorias as $categoriaGasto) : ?>
+                                                <option value="<?= esc($categoriaGasto['id']) ?>"><?= esc($categoriaGasto['nombre']) ?></option>
+                                            <?php endforeach ?>
+                                        </select>
+                                        <button class="boton" type="submit">Asociar al fondo</button>
+                                    </form>
+                                <?php endif ?>
+                            </td>
+                        </tr>
+                    <?php endforeach ?>
+                </tbody>
+            </table>
+        <?php endif ?>
+    </section>
+<?php endif ?>
 <?php if (! empty($puedeRendir) && ! empty($esDueno) && $fondo !== null && (string) $fondo['estado'] === 'abierto') : ?>
     <section class="caja">
         <div class="caja-cabeza">

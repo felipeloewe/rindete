@@ -87,6 +87,8 @@ $routes->group('', ['filter' => 'auth'], static function (RouteCollection $route
     $routes->post('fondos/(:num)/medio', 'Fondos::medio/$1');
     $routes->post('fondos/(:num)/ratificar', 'Fondos::ratificar/$1');
     $routes->post('fondos/(:num)/consultar', 'Fondos::consultarAbono/$1');
+    $routes->post('fondos/(:num)/movimientos', 'Fondos::traerMovimientos/$1');
+    $routes->post('fondos/(:num)/movimientos/(:num)/rendir', 'Fondos::asociarCargo/$1/$2');
     $routes->post('fondos/(:num)/rendir', 'Fondos::rendir/$1');
     $routes->post('fondos/(:num)/entregar', 'Fondos::entregar/$1');
     $routes->post('fondos/(:num)/deshacer', 'Fondos::deshacerEntrega/$1');

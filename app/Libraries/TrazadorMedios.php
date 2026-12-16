@@ -69,12 +69,13 @@ class TrazadorMedios
             $sentido = ($clase === 'DEPOSIT' || $categoria === 'PAY_IN') ? 'abono' : 'cargo';
             $comision = str_contains($tipo, 'FEE') || $tipo === 'GMF_FEE';
             $cambio = $tipo === 'EXCHANGE';
-            $pagado = strtoupper((string) ($movimiento['status'] ?? '')) === 'PAID';
+            $situacion = strtoupper((string) ($movimiento['status'] ?? ''));
+            $pagado = $situacion === 'PAID' || $situacion === 'ACCEPTED_BY_INITIATOR';
             $monto = abs((float) ($movimiento['amount'] ?? 0));
             $moneda = $this->moneda((string) ($movimiento['currencyCode'] ?? 'CLP'));
             $estado = 'trazado';
             $fondoId = null;
-            if ($sentido === 'cargo' && $pagado && ! $comision && ! $cambio && (int) $tarjeta['exclusiva'] === 1 && $monto > 0) {
+            if ($sentido === 'cargo' && $pagado && ! $comision && ! $cambio && ! $this->traspasoInterno($tipo, $categoria) && (int) $tarjeta['exclusiva'] === 1 && $monto > 0) {
                 $estado = 'por_rendir';
             }
             if ($sentido === 'abono' && $pagado && ! $comision && ! $cambio && $monto > 0 && $tarjeta['titular_id'] !== null) {
@@ -110,6 +111,11 @@ class TrazadorMedios
         }
 
         return $nuevos;
+    }
+
+    private function traspasoInterno(string $tipo, string $categoria): bool
+    {
+        return $tipo === 'BALANCE_TRANSFER' || $tipo === 'P2P_PAYMENT' || $categoria === 'P2P';
     }
 
     /**

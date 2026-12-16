@@ -346,6 +346,8 @@ class Fondos extends BaseController
             'persona'        => is_array($persona) ? $persona : $usuario,
             'limite'         => EntregaFondos::limite(is_array($persona) ? $persona : $usuario, $empresa),
             'tdValidada'     => (new CuentaGlobal())->estaValidada((int) $empresa['id'], (int) $solicitud['usuario_id']),
+            'cargos'         => $this->cargosDeLaCuenta(is_array($fondo) ? $fondo : null, (int) $empresa['id']),
+            'categorias'     => model(CategoriaModel::class)->where('empresa_id', $empresa['id'])->where('activa', 1)->orderBy('nombre', 'ASC')->findAll(),
         ]);
     }
 
@@ -473,6 +475,68 @@ class Fondos extends BaseController
             : $consulta['detalle'];
 
         return redirect()->to('/fondos/' . $id)->with('ok', $texto);
+    }
+
+    public function traerMovimientos(int $id)
+    {
+        [$usuario, $empresa, $solicitud] = $this->visible($id);
+        if ($solicitud === null || $usuario === null || $empresa === null) {
+            return redirect()->to('/fondos')->with('error', 'No encontramos esa solicitud.');
+        }
+        $esDueno = (int) $solicitud['usuario_id'] === (int) $usuario['id'];
+        if (! Roles::cierraNomina($usuario) && ! ($esDueno && Planes::esRendidor($usuario))) {
+            return redirect()->to('/fondos/' . $id)->with('errores', ['Los movimientos de la cuenta los trae quien rinde o tesorería.']);
+        }
+        $fondo = model(FondoModel::class)->where('solicitud_id', $solicitud['id'])->first();
+        if (! is_array($fondo) || (string) ($fondo['medio'] ?? '') !== 'global' || (string) $fondo['estado'] !== 'abierto') {
+            return redirect()->to('/fondos/' . $id)->with('errores', ['Este fondo no tiene una cuenta Global66 abierta.']);
+        }
+        $tarjeta = model(TarjetaModel::class)
+            ->where('empresa_id', $empresa['id'])
+            ->where('emisor', 'global66')
+            ->where('titular_id', (int) $solicitud['usuario_id'])
+            ->where('activa', 1)
+            ->first();
+        if (! is_array($tarjeta) || (string) $tarjeta['billetera'] === '' || (int) ($tarjeta['validada'] ?? 0) !== 1) {
+            return redirect()->to('/fondos/' . $id)->with('errores', ['La tarjeta TD Global de esta persona no está validada.']);
+        }
+        $cuentas = new CuentaGlobal();
+        $desdeMarca = trim((string) ($solicitud['entregada'] ?? '')) !== '' ? (string) $solicitud['entregada'] : (string) ($solicitud['creada'] ?? '');
+        [$desde, $hasta] = $cuentas->periodo($desdeMarca, date('Y-m-d H:i:s'));
+        $consulta = $cuentas->movimientos((int) $empresa['id'], (string) $tarjeta['billetera'], $desde, $hasta);
+        if (! $consulta['ok']) {
+            return redirect()->to('/fondos/' . $id)->with('errores', $consulta['errores']);
+        }
+        $nuevos = (new TrazadorMedios())->incorporar((int) $empresa['id'], (int) $tarjeta['id'], $consulta['movements']);
+        $texto = $nuevos === 1
+            ? 'Quedó 1 movimiento de la cuenta.'
+            : ($nuevos === 0 ? 'La cuenta no tenía movimientos nuevos.' : 'Quedaron ' . $nuevos . ' movimientos de la cuenta.');
+
+        return redirect()->to('/fondos/' . $id)->with('ok', $texto);
+    }
+
+    public function asociarCargo(int $id, int $movimientoId)
+    {
+        [$usuario, $empresa, $solicitud] = $this->visible($id);
+        if ($solicitud === null || $usuario === null || $empresa === null) {
+            return redirect()->to('/fondos')->with('error', 'No encontramos esa solicitud.');
+        }
+        $fondo = model(FondoModel::class)->where('solicitud_id', $solicitud['id'])->first();
+        if (! is_array($fondo) || (string) $fondo['estado'] !== 'abierto') {
+            return redirect()->to('/fondos/' . $id)->with('errores', ['Este fondo no está abierto.']);
+        }
+        $resultado = (new TrazadorMedios())->rendir(
+            $usuario,
+            (int) $empresa['id'],
+            $movimientoId,
+            (int) $this->request->getPost('categoria_id'),
+            (int) $fondo['id'],
+        );
+        if (! $resultado['ok']) {
+            return redirect()->to('/fondos/' . $id)->with('errores', $resultado['errores']);
+        }
+
+        return redirect()->to('/fondos/' . $id)->with('ok', 'El cargo quedó como gasto de este fondo.');
     }
 
     public function rendir(int $id)
@@ -802,6 +866,28 @@ class Fondos extends BaseController
         }
 
         return [$desde, $hasta];
+    }
+
+    /**
+     * @param array<string, mixed>|null $fondo
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function cargosDeLaCuenta(?array $fondo, int $empresaId): array
+    {
+        if ($fondo === null || (string) ($fondo['medio'] ?? '') !== 'global' || (string) $fondo['estado'] !== 'abierto') {
+            return [];
+        }
+
+        return db_connect()->table('movimientos_medio')
+            ->where('empresa_id', $empresaId)
+            ->where('usuario_id', (int) $fondo['usuario_id'])
+            ->where('proveedor', 'global66')
+            ->where('sentido', 'cargo')
+            ->where('estado', 'por_rendir')
+            ->orderBy('ocurrido', 'ASC')
+            ->get()
+            ->getResultArray();
     }
 
     /**
