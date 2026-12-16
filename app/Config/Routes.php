@@ -121,6 +121,22 @@ $routes->group('', ['filter' => 'auth'], static function (RouteCollection $route
     $routes->get('informes/(:segment)/pdf', 'Informes::exportar/$1/pdf');
     $routes->get('informes/(:segment)', 'Informes::ver/$1');
 
+    $routes->get('reembolsos', 'Reembolsos::index');
+    $routes->post('reembolsos/instituciones', 'Reembolsos::crearInstitucion');
+    $routes->post('reembolsos/instituciones/(:num)/eliminar', 'Reembolsos::eliminarInstitucion/$1');
+    $routes->post('reembolsos/instituciones/(:num)', 'Reembolsos::actualizarInstitucion/$1');
+    $routes->get('reembolsos/nuevo', 'Reembolsos::nuevo');
+    $routes->post('reembolsos', 'Reembolsos::crear');
+    $routes->post('reembolsos/(:num)/gastos/(:num)/eliminar', 'Reembolsos::eliminarGasto/$1/$2');
+    $routes->get('reembolsos/(:num)/gastos/(:num)/editar', 'Reembolsos::editarGasto/$1/$2');
+    $routes->get('reembolsos/(:num)/gastos/(:num)/comprobante', 'Reembolsos::comprobante/$1/$2');
+    $routes->post('reembolsos/(:num)/gastos/(:num)', 'Reembolsos::actualizarGasto/$1/$2');
+    $routes->post('reembolsos/(:num)/gastos', 'Reembolsos::crearGasto/$1');
+    $routes->post('reembolsos/(:num)/lista', 'Reembolsos::dejarLista/$1');
+    $routes->post('reembolsos/(:num)/reembolsada', 'Reembolsos::marcarReembolsada/$1');
+    $routes->post('reembolsos/(:num)/abrir', 'Reembolsos::reabrir/$1');
+    $routes->get('reembolsos/(:num)', 'Reembolsos::ver/$1');
+
     $routes->get('rendiciones', 'Rendiciones::index');
     $routes->get('rendiciones/nueva', 'Rendiciones::nueva');
     $routes->post('rendiciones', 'Rendiciones::crear');

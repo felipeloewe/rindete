@@ -62,6 +62,10 @@
         <strong>Informes</strong>
         <span>Cartola y rendiciones del mes.</span>
     </a>
+    <a class="losa losa-reembolsos" href="<?= base_url('reembolsos') ?>">
+        <strong>Reembolsos</strong>
+        <span>Gastos para otras instituciones.</span>
+    </a>
 </div>
 </section>
 <?php if ($esTesorero) : ?>

@@ -43,6 +43,7 @@ body {
 
 body.sec-gastos { --titulo: #0a565c; --wash: #d8f3ee; --boton: #7dcec6; --boton-ink: #014149; --boton-hover: #68c4ba; }
 body.sec-rendiciones { --titulo: #315448; --wash: #e5f3ea; --boton: #b7d7c8; --boton-ink: #1d3b30; --boton-hover: #a4cbb8; }
+body.sec-reembolsos { --titulo: #5c3d55; --wash: #f6eaf1; --boton: #e4c6d4; --boton-ink: #3d2434; --boton-hover: #d7b4c6; }
 body.sec-fondos { --titulo: #6a4a16; --wash: #fbf3e2; --boton: #f3ddb8; --boton-ink: #4a3b22; --boton-hover: #e8cfa4; }
 body.sec-informes { --titulo: #1e3a5f; --wash: #e4eef8; --boton: #c5d7ee; --boton-ink: #1c2a40; --boton-hover: #b3c9e6; }
 body.sec-categorias { --titulo: #6a5432; --wash: #f8ead4; --boton: #f3ddb8; --boton-ink: #4a3b22; --boton-hover: #e8cfa4; }
@@ -341,6 +342,7 @@ a.losa:hover { transform: translateY(-3px); color: var(--ink); box-shadow: 0 14p
 .losa-tipos { --losa-accent: var(--col-3); --losa-wash: var(--col-3-wash); }
 .losa-rendiciones,
 .losa-personas { --losa-accent: var(--col-4); --losa-wash: var(--col-4-wash); }
+.losa-reembolsos { --losa-accent: #5c3d55; --losa-wash: #f6eaf1; }
 .losa-fondos,
 .losa-categorias { --losa-accent: var(--col-2); --losa-wash: var(--col-2-wash); }
 .losa-informes,
@@ -433,6 +435,9 @@ form.plano { background: none; border: 0; padding: 0; margin: 0; box-shadow: non
 .tabla th, .tabla td { text-align: left; padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .tabla th { color: var(--ink); font-size: 0.82rem; font-weight: 600; }
 .tabla small { display: block; color: var(--muted); }
+.tabla details { margin-top: 0.35rem; }
+.tabla details summary { cursor: pointer; color: var(--teal); }
+.tabla details form { margin-top: 0.6rem; }
 
 .chip { display: inline-block; border-radius: 999px; padding: 0.15rem 0.6rem; font-size: 0.82rem; }
 .chip-legalizado { background: #9fe0da; color: #014149; }

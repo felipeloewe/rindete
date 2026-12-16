@@ -22,6 +22,8 @@
         $seccion = 'gastos';
     } elseif ($ruta === 'rendiciones' || str_starts_with($ruta, 'rendiciones/')) {
         $seccion = 'rendiciones';
+    } elseif ($ruta === 'reembolsos' || str_starts_with($ruta, 'reembolsos/')) {
+        $seccion = 'reembolsos';
     } elseif ($ruta === 'fondos' || str_starts_with($ruta, 'fondos/') || in_array($ruta, ['documentos', 'cargos', 'caja', 'socios'], true) || str_starts_with($ruta, 'documentos/') || str_starts_with($ruta, 'socios/')) {
         $seccion = 'fondos';
     } elseif ($ruta === 'modulos' || str_starts_with($ruta, 'modulos/')) {
@@ -87,6 +89,7 @@
                 <a<?= ($ruta === 'gastos' || (str_starts_with($ruta, 'gastos/') && $ruta !== 'gastos/legalizados')) ? ' class="activa"' : '' ?> href="<?= base_url('gastos') ?>">Gastos</a>
                 <a<?= $marca('rendiciones') ?> href="<?= base_url('rendiciones') ?>">Rendiciones</a>
                 <a<?= $marca('fondos') ?> href="<?= base_url('fondos') ?>">Fondos</a>
+                <a<?= $marca('reembolsos') ?> href="<?= base_url('reembolsos') ?>">Reembolsos</a>
                 <a<?= $marca('informes') ?> href="<?= base_url('informes') ?>">Informes</a>
             <?php endif ?>
         </nav>

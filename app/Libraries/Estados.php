@@ -34,6 +34,24 @@ class Estados
         ][$estado] ?? $estado;
     }
 
+    public static function reembolso(string $estado): string
+    {
+        return [
+            'abierta'     => 'Abierta',
+            'lista'       => 'Lista',
+            'reembolsada' => 'Reembolsada',
+        ][$estado] ?? $estado;
+    }
+
+    public static function claseReembolso(string $estado): string
+    {
+        return match ($estado) {
+            'lista'       => 'chip chip-en_rendicion',
+            'reembolsada' => 'chip chip-aprobado',
+            default       => 'chip chip-legalizado',
+        };
+    }
+
     public static function claseRendicion(string $estado): string
     {
         return match ($estado) {
