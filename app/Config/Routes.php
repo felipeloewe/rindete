@@ -132,6 +132,9 @@ $routes->group('', ['filter' => 'auth'], static function (RouteCollection $route
     $routes->get('reembolsos/(:num)/gastos/(:num)/comprobante', 'Reembolsos::comprobante/$1/$2');
     $routes->post('reembolsos/(:num)/gastos/(:num)', 'Reembolsos::actualizarGasto/$1/$2');
     $routes->post('reembolsos/(:num)/gastos', 'Reembolsos::crearGasto/$1');
+    $routes->get('reembolsos/(:num)/pdf', 'Reembolsos::pdf/$1');
+    $routes->post('reembolsos/(:num)/enviar', 'Reembolsos::enviar/$1');
+    $routes->post('reembolsos/(:num)/whatsapp', 'Reembolsos::whatsapp/$1');
     $routes->post('reembolsos/(:num)/lista', 'Reembolsos::dejarLista/$1');
     $routes->post('reembolsos/(:num)/reembolsada', 'Reembolsos::marcarReembolsada/$1');
     $routes->post('reembolsos/(:num)/abrir', 'Reembolsos::reabrir/$1');

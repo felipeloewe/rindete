@@ -39,6 +39,7 @@ class Estados
         return [
             'abierta'     => 'Abierta',
             'lista'       => 'Lista',
+            'enviada'     => 'Enviada',
             'reembolsada' => 'Reembolsada',
         ][$estado] ?? $estado;
     }
@@ -46,7 +47,8 @@ class Estados
     public static function claseReembolso(string $estado): string
     {
         return match ($estado) {
-            'lista'       => 'chip chip-en_rendicion',
+            'lista'       => 'chip chip-observado',
+            'enviada'     => 'chip chip-en_rendicion',
             'reembolsada' => 'chip chip-aprobado',
             default       => 'chip chip-legalizado',
         };

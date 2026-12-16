@@ -6,6 +6,7 @@
 <?php
     $estado = (string) $reembolso['estado'];
     $abierta = $estado === 'abierta';
+    $puedeEnviar = in_array($estado, ['lista', 'enviada'], true);
 ?>
 <header class="pagina">
     <div>
@@ -21,20 +22,25 @@
         <div><dt>Gastos</dt><dd><?= count($gastos) ?></dd></div>
     </dl>
     <?php if ($abierta) : ?>
-        <p>Mientras está abierta puedes sumar y corregir gastos. Al dejarla lista queda armada para enviarla afuera.</p>
+        <p>Mientras está abierta puedes sumar y corregir gastos. Al dejarla lista se arma la rendición en PDF.</p>
     <?php elseif ($estado === 'lista') : ?>
-        <p>Lista para enviarla a la institución. Cuando te paguen, márcala reembolsada. Si falta algo, puedes volver a abrirla.</p>
+        <p>Lista para descargar o enviar. Cuando te paguen, márcala reembolsada. Si falta algo, puedes volver a abrirla.</p>
+    <?php elseif ($estado === 'enviada') : ?>
+        <p>Enviada<?= (string) ($reembolso['canal'] ?? '') === 'correo' ? ' por correo a ' . esc((string) ($reembolso['destino'] ?? '')) : ' por WhatsApp' ?>. Cuando te paguen, márcala reembolsada.</p>
     <?php else : ?>
         <p>La marcaste reembolsada. Queda como registro tuyo.</p>
     <?php endif ?>
     <div class="acciones">
         <a class="boton claro" href="<?= base_url('reembolsos') ?>">Volver</a>
+        <?php if ($gastos !== []) : ?>
+            <a class="boton" href="<?= base_url('reembolsos/' . $reembolso['id'] . '/pdf') ?>">Descargar PDF</a>
+        <?php endif ?>
         <?php if ($abierta) : ?>
             <form class="plano" method="post" action="<?= base_url('reembolsos/' . $reembolso['id'] . '/lista') ?>">
                 <?= csrf_field() ?>
                 <button class="boton" type="submit">Dejar lista</button>
             </form>
-        <?php elseif ($estado === 'lista') : ?>
+        <?php elseif ($puedeEnviar) : ?>
             <form class="plano" method="post" action="<?= base_url('reembolsos/' . $reembolso['id'] . '/abrir') ?>">
                 <?= csrf_field() ?>
                 <button class="boton claro" type="submit">Volver a abrir</button>
@@ -46,6 +52,27 @@
         <?php endif ?>
     </div>
 </section>
+
+<?php if ($puedeEnviar && $gastos !== []) : ?>
+    <section class="caja">
+        <div class="caja-cabeza">
+            <h2>Enviar la rendición</h2>
+            <span>El PDF lleva el detalle y un cuadro con la copia de cada respaldo.</span>
+        </div>
+        <form method="post" action="<?= base_url('reembolsos/' . $reembolso['id'] . '/enviar') ?>">
+            <?= csrf_field() ?>
+            <label>Correo de destino
+                <input type="email" name="destino" required maxlength="160" value="<?= esc(old('destino', (string) ($reembolso['destino'] ?? ''))) ?>" placeholder="institucion@correo.cl">
+            </label>
+            <button class="boton" type="submit">Enviar por correo</button>
+        </form>
+        <form method="post" action="<?= base_url('reembolsos/' . $reembolso['id'] . '/whatsapp') ?>">
+            <?= csrf_field() ?>
+            <p>WhatsApp no sale desde Rindete. Descarga el PDF, mándalo tú y deja el registro aquí.</p>
+            <button class="boton claro" type="submit">La envié por WhatsApp</button>
+        </form>
+    </section>
+<?php endif ?>
 
 <?php if ($abierta) : ?>
     <section class="caja">

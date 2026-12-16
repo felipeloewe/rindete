@@ -21,7 +21,9 @@ final class EstadosTest extends CIUnitTestCase
         $this->assertSame('Abierta', Estados::rendicion('abierta'));
         $this->assertSame('chip chip-en_rendicion', Estados::claseRendicion('enviada'));
         $this->assertSame('Lista', Estados::reembolso('lista'));
+        $this->assertSame('Enviada', Estados::reembolso('enviada'));
         $this->assertSame('Reembolsada', Estados::reembolso('reembolsada'));
+        $this->assertSame('chip chip-en_rendicion', Estados::claseReembolso('enviada'));
         $this->assertSame('chip chip-aprobado', Estados::claseReembolso('reembolsada'));
     }
 }

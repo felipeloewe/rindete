@@ -210,6 +210,62 @@ final class ReembolsosTest extends CIUnitTestCase
         $this->assertNull(model(ReembolsoModel::class)->where('titulo', 'Intento ajeno')->first());
     }
 
+    public function testElPdfSeDescargaYElEnvioQuedaRegistrado(): void
+    {
+        $this->postForm('registro', $this->cuenta());
+        $ana = model(UsuarioModel::class)->porEmail('ana@acme.test');
+        $this->withSession(['usuario_id' => $ana['id']]);
+        $this->postForm('reembolsos/instituciones', ['nombre' => 'Fundación del Norte', 'nota' => '']);
+        $institucion = model(InstitucionModel::class)->where('usuario_id', $ana['id'])->first();
+        $this->postForm('reembolsos', [
+            'institucion_id' => $institucion['id'],
+            'titulo'         => 'Terreno norte',
+            'nota'           => '',
+        ]);
+        $reembolso = model(ReembolsoModel::class)->where('usuario_id', $ana['id'])->first();
+        $this->postForm('reembolsos/' . $reembolso['id'] . '/gastos', [
+            'concepto'  => 'Peaje del consultor',
+            'proveedor' => 'Ruta Cinco',
+            'fecha'     => '2026-12-10',
+            'monto'     => '15000',
+            'nota'      => '',
+        ]);
+
+        $pdf = $this->get('reembolsos/' . $reembolso['id'] . '/pdf');
+        $pdf->assertOK();
+        $pdf->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', $pdf->response()->getBody());
+        $this->assertStringContainsString('Peaje del consultor', $pdf->response()->getBody());
+
+        $this->postForm('reembolsos/' . $reembolso['id'] . '/lista', []);
+        $correo = $this->postForm('reembolsos/' . $reembolso['id'] . '/enviar', ['destino' => 'institucion@norte.cl']);
+        $correo->assertSessionHas('errores', ['El correo de salida de Rindete no está configurado. Descarga el PDF y envíalo tú.']);
+        $this->assertSame('lista', model(ReembolsoModel::class)->find($reembolso['id'])['estado']);
+
+        $this->postForm('reembolsos/' . $reembolso['id'] . '/whatsapp', []);
+        $marcada = model(ReembolsoModel::class)->find($reembolso['id']);
+        $this->assertSame('enviada', $marcada['estado']);
+        $this->assertSame('whatsapp', $marcada['canal']);
+        $pagina = $this->get('reembolsos/' . $reembolso['id']);
+        $pagina->assertOK();
+        $pagina->assertSee('Enviada');
+        $pagina->assertSee('por WhatsApp');
+        $pagina->assertSee('Descargar PDF');
+
+        $luis = model(UsuarioModel::class)->insert([
+            'empresa_id' => $ana['empresa_id'],
+            'nombre'     => 'Luis Soto',
+            'email'      => 'luis@acme.test',
+            'password'   => password_hash('clave-segura', PASSWORD_DEFAULT),
+            'rol'        => 'rendidor',
+            'activo'     => 1,
+            'rinde'      => 1,
+            'creado'     => date('Y-m-d H:i:s'),
+        ] + PoliticaDatos::marca(), true);
+        $ajeno = $this->withSession(['usuario_id' => $luis])->get('reembolsos/' . $reembolso['id'] . '/pdf');
+        $ajeno->assertRedirectTo(site_url('reembolsos'));
+    }
+
     public function testElComprobanteNoEntraSiSuperaElEspacio(): void
     {
         $this->postForm('registro', $this->cuenta());

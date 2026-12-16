@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\Comprobante;
+use App\Libraries\CorreoReembolso;
+use App\Libraries\Montos;
 use App\Libraries\Paises;
+use App\Libraries\PdfRendicion;
 use App\Libraries\ReembolsoServicio;
 use App\Libraries\Sesion;
 use App\Models\GastoReembolsoModel;
@@ -251,6 +254,68 @@ class Reembolsos extends BaseController
             ->setBody(file_get_contents($ruta) ?: '');
     }
 
+    public function pdf(int $id)
+    {
+        [$usuario, $empresa, $reembolso] = $this->propio($id);
+        if ($reembolso === null || $usuario === null || $empresa === null) {
+            return redirect()->to('/reembolsos')->with('error', 'No encontramos ese reembolso.');
+        }
+        $pdf = $this->documento($usuario, $empresa, $reembolso);
+        if ($pdf === null) {
+            return redirect()->to('/reembolsos/' . $id)->with('error', 'Agrega un gasto antes de armar el PDF.');
+        }
+
+        return $this->response
+            ->setHeader('Content-Type', 'application/pdf')
+            ->setHeader('Content-Disposition', 'attachment; filename="rendicion-' . $id . '.pdf"')
+            ->setBody($pdf);
+    }
+
+    public function enviar(int $id)
+    {
+        [$usuario, $empresa, $reembolso] = $this->propio($id);
+        if ($reembolso === null || $usuario === null || $empresa === null) {
+            return redirect()->to('/reembolsos')->with('error', 'No encontramos ese reembolso.');
+        }
+        $pdf = $this->documento($usuario, $empresa, $reembolso);
+        if ($pdf === null) {
+            return redirect()->to('/reembolsos/' . $id)->with('error', 'Agrega un gasto antes de armar el PDF.');
+        }
+        $institucion = model(InstitucionModel::class)->find($reembolso['institucion_id']);
+        $nombre      = is_array($institucion) ? (string) $institucion['nombre'] : '';
+        $total       = Montos::formato($this->suma($reembolso), $this->moneda($empresa));
+        $correo      = (new CorreoReembolso())->enviar(
+            (string) $this->request->getPost('destino'),
+            (string) $reembolso['titulo'],
+            $nombre,
+            $total,
+            $pdf,
+        );
+        if (! $correo['ok']) {
+            return redirect()->to('/reembolsos/' . $id)->withInput()->with('errores', $correo['errores']);
+        }
+        $marca = (new ReembolsoServicio())->marcarEnviada($reembolso, 'correo', (string) $this->request->getPost('destino'));
+        if (! $marca['ok']) {
+            return redirect()->to('/reembolsos/' . $id)->with('errores', $marca['errores']);
+        }
+
+        return redirect()->to('/reembolsos/' . $id)->with('ok', 'Rendición enviada por correo.');
+    }
+
+    public function whatsapp(int $id)
+    {
+        [, , $reembolso] = $this->propio($id);
+        if ($reembolso === null) {
+            return redirect()->to('/reembolsos')->with('error', 'No encontramos ese reembolso.');
+        }
+        $marca = (new ReembolsoServicio())->marcarEnviada($reembolso, 'whatsapp');
+        if (! $marca['ok']) {
+            return redirect()->to('/reembolsos/' . $id)->with('errores', $marca['errores']);
+        }
+
+        return redirect()->to('/reembolsos/' . $id)->with('ok', 'Quedó marcada como enviada por WhatsApp.');
+    }
+
     public function dejarLista(int $id)
     {
         return $this->transicion($id, static fn (array $reembolso): array => (new ReembolsoServicio())->dejarLista($reembolso), 'Reembolso listo para enviarlo.');
@@ -281,6 +346,45 @@ class Reembolsos extends BaseController
         }
 
         return redirect()->to('/reembolsos/' . $id)->with('ok', $ok);
+    }
+
+    /**
+     * @param array<string, mixed> $usuario
+     * @param array<string, mixed> $empresa
+     * @param array<string, mixed> $reembolso
+     */
+    private function documento(array $usuario, array $empresa, array $reembolso): ?string
+    {
+        $gastos = model(GastoReembolsoModel::class)
+            ->where('reembolso_id', $reembolso['id'])
+            ->orderBy('fecha', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->findAll();
+        if ($gastos === []) {
+            return null;
+        }
+        $institucion = model(InstitucionModel::class)->find($reembolso['institucion_id']);
+
+        return (new PdfRendicion())->armar(
+            $reembolso,
+            is_array($institucion) ? $institucion : ['nombre' => 'Institución'],
+            (string) ($usuario['nombre'] ?? ''),
+            $gastos,
+            $this->moneda($empresa),
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $reembolso
+     */
+    private function suma(array $reembolso): float
+    {
+        $total = 0.0;
+        foreach (model(GastoReembolsoModel::class)->where('reembolso_id', $reembolso['id'])->findAll() as $gasto) {
+            $total += (float) $gasto['monto'];
+        }
+
+        return $total;
     }
 
     /**

@@ -14,5 +14,6 @@ class ReembolsoModel extends Model
     protected $returnType       = 'array';
     protected $allowedFields    = [
         'usuario_id', 'institucion_id', 'titulo', 'nota', 'estado', 'creada', 'lista_en', 'reembolsada_en',
+        'canal', 'enviada_en', 'destino',
     ];
 }

@@ -264,8 +264,8 @@ class ReembolsoServicio
      */
     public function reembolsar(array $reembolso): array
     {
-        if ((string) $reembolso['estado'] !== 'lista') {
-            return ['ok' => false, 'errores' => ['Solo puedes marcar como reembolsada una rendición que ya está lista.']];
+        if (! in_array((string) $reembolso['estado'], ['lista', 'enviada'], true)) {
+            return ['ok' => false, 'errores' => ['Déjala lista antes de marcarla reembolsada.']];
         }
         model(ReembolsoModel::class)->update($reembolso['id'], [
             'estado'         => 'reembolsada',
@@ -280,14 +280,40 @@ class ReembolsoServicio
      *
      * @return array{ok: bool, errores: list<string>}
      */
+    public function marcarEnviada(array $reembolso, string $canal, string $destino = ''): array
+    {
+        if (! in_array((string) $reembolso['estado'], ['lista', 'enviada'], true)) {
+            return ['ok' => false, 'errores' => ['Déjala lista antes de enviarla.']];
+        }
+        if (! in_array($canal, ['correo', 'whatsapp'], true)) {
+            return ['ok' => false, 'errores' => ['Elige correo o WhatsApp.']];
+        }
+        model(ReembolsoModel::class)->update($reembolso['id'], [
+            'estado'     => 'enviada',
+            'canal'      => $canal,
+            'enviada_en' => date('Y-m-d H:i:s'),
+            'destino'    => mb_substr(trim($destino), 0, 160),
+        ]);
+
+        return ['ok' => true, 'errores' => []];
+    }
+
+    /**
+     * @param array<string, mixed> $reembolso
+     *
+     * @return array{ok: bool, errores: list<string>}
+     */
     public function reabrir(array $reembolso): array
     {
-        if ((string) $reembolso['estado'] !== 'lista') {
+        if (! in_array((string) $reembolso['estado'], ['lista', 'enviada'], true)) {
             return ['ok' => false, 'errores' => ['Solo puedes volver a abrir una rendición lista.']];
         }
         model(ReembolsoModel::class)->update($reembolso['id'], [
-            'estado'   => 'abierta',
-            'lista_en' => null,
+            'estado'     => 'abierta',
+            'lista_en'   => null,
+            'canal'      => null,
+            'enviada_en' => null,
+            'destino'    => '',
         ]);
 
         return ['ok' => true, 'errores' => []];
