@@ -52,6 +52,7 @@ $routes->group('', ['filter' => 'auth'], static function (RouteCollection $route
     $routes->post('politicas/aceptar', 'Politicas::registrar');
     $routes->get('cuenta', 'Cuenta::index');
     $routes->post('cuenta', 'Cuenta::update');
+    $routes->get('empresa/logo', 'Empresa::logo');
     $routes->get('empresa', 'Empresa::index');
     $routes->post('empresa', 'Empresa::update');
     $routes->get('personas', 'Personas::index');

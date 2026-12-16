@@ -140,6 +140,7 @@ a { color: var(--teal); }
 }
 
 .logo { display: block; flex: none; }
+.logo-empresa { display: block; height: 3rem; width: auto; max-width: 8rem; object-fit: contain; margin: 0.35rem 0 0.6rem; }
 
 nav {
     display: flex;

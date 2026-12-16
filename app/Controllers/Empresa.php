@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\IdFiscal;
 use App\Libraries\Identidad;
+use App\Libraries\LogoEmpresa;
 use App\Libraries\Paises;
 use App\Libraries\Sesion;
 use App\Models\EmpresaModel;
@@ -25,9 +26,10 @@ class Empresa extends BaseController
         }
 
         return view('empresa/index', [
-            'empresa' => $empresa,
-            'usuario' => $sesion->usuario(),
-            'paises'  => Paises::catalogo(),
+            'empresa'   => $empresa,
+            'usuario'   => $sesion->usuario(),
+            'paises'    => Paises::catalogo(),
+            'tieneLogo' => (new LogoEmpresa())->ruta((int) $empresa['id']) !== null,
         ]);
     }
 
@@ -80,6 +82,11 @@ class Empresa extends BaseController
                 $errores[] = 'Ese correo ya recibe boletas de otra empresa.';
             }
         }
+        $logo    = $this->request->getFile('logo');
+        $subeLogo = $logo !== null && $logo->getError() !== UPLOAD_ERR_NO_FILE;
+        if ($subeLogo) {
+            $errores = array_merge($errores, (new LogoEmpresa())->revisar($logo)['errores']);
+        }
         if ($errores !== []) {
             return redirect()->back()->withInput()->with('errores', $errores);
         }
@@ -96,7 +103,32 @@ class Empresa extends BaseController
             $datos['correo_boletas'] = $correo;
         }
         model(EmpresaModel::class)->update($empresa['id'], $datos);
+        if ($subeLogo) {
+            $guardado = (new LogoEmpresa())->guardar((int) $empresa['id'], $logo);
+            if (! $guardado['ok']) {
+                return redirect()->to('/empresa')->with('errores', $guardado['errores']);
+            }
+        } elseif ($this->request->getPost('quitar_logo') !== null) {
+            (new LogoEmpresa())->borrar((int) $empresa['id']);
+        }
 
         return redirect()->to('/empresa')->with('ok', 'Empresa actualizada.');
+    }
+
+    public function logo()
+    {
+        $empresa = (new Sesion())->empresa();
+        if ($empresa === null) {
+            return $this->response->setStatusCode(404);
+        }
+        $ruta = (new LogoEmpresa())->ruta((int) $empresa['id']);
+        if ($ruta === null) {
+            return $this->response->setStatusCode(404);
+        }
+
+        return $this->response
+            ->setHeader('Content-Type', 'image/jpeg')
+            ->setHeader('Cache-Control', 'private, max-age=300')
+            ->setBody((string) file_get_contents($ruta));
     }
 }

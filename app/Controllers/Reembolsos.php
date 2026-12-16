@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\Comprobante;
 use App\Libraries\CorreoReembolso;
+use App\Libraries\LogoEmpresa;
 use App\Libraries\Montos;
 use App\Libraries\Paises;
 use App\Libraries\PdfRendicion;
@@ -371,6 +372,8 @@ class Reembolsos extends BaseController
             (string) ($usuario['nombre'] ?? ''),
             $gastos,
             $this->moneda($empresa),
+            (string) ($empresa['nombre'] ?? ''),
+            (new LogoEmpresa())->bytes((int) $empresa['id']),
         );
     }
 
