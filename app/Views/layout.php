@@ -132,6 +132,10 @@
                     </details>
                 <?php endif ?>
                 <a class="boton perfil<?= $ruta === 'cuenta' || str_starts_with($ruta, 'cuenta/') ? ' activa' : '' ?>" href="<?= base_url('cuenta') ?>">Mi perfil</a>
+                <form class="plano salir" method="post" action="<?= base_url('logout') ?>">
+                    <?= csrf_field() ?>
+                    <button type="submit">Salir</button>
+                </form>
             <?php else : ?>
                 <a class="enlace" href="<?= base_url('login') ?>">Entrar</a>
                 <a class="boton" href="<?= base_url('registro') ?>">Crear empresa</a>

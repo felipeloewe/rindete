@@ -58,7 +58,7 @@ final class IdentidadTest extends CIUnitTestCase
         $this->assertSame('12345678-5', $organizacion['id_fiscal']);
         $this->assertSame('Acme SpA', $organizacion['nombre']);
 
-        $this->get('logout');
+        $this->postForm('logout', []);
         $login = $this->postForm('login', [
             'email'    => 'ana@acme.test',
             'password' => 'clave-segura',

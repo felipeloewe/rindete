@@ -21,6 +21,7 @@ class EmpresaModel extends Model
         'cobro_plan', 'cobro_monto', 'cobro_moneda', 'cobro_periodicidad', 'vigente',
         'parametros_sembrados', 'monto_maximo_rendicion', 'detener_monto', 'detener_tipo', 'detener_habilitacion',
         'preasiento_agrupacion', 'preasiento_auxiliar', 'preasiento_cuenta_id', 'preasiento_salida_id', 'preasiento_liquidacion_id',
+        'detectar_duplicados', 'dias_duplicado', 'comprobante_desde', 'timezone',
     ];
 
     /**

@@ -67,21 +67,25 @@ class AltaEmpresa
         try {
             $db->transException(true)->transStart();
             $empresaId = $empresas->insert([
-                'nombre'    => $empresa,
-                'pais'      => $pais,
-                'id_fiscal' => $fiscal['valor'],
-                'creado'    => $ahora,
+                'nombre'              => $empresa,
+                'pais'                => $pais,
+                'id_fiscal'           => $fiscal['valor'],
+                'detectar_duplicados' => 1,
+                'dias_duplicado'      => 3,
+                'comprobante_desde'   => 1,
+                'timezone'            => ZonaHoraria::DEFAULT,
+                'creado'              => $ahora,
             ] + Planes::alta() + PoliticaDatos::marca(), true);
             $usuarioId = $usuarios->insert([
-                'empresa_id' => $empresaId,
-                'nombre'     => $nombre,
-                'email'      => $email,
-                'password'   => password_hash($password, PASSWORD_DEFAULT),
-                'rol'                         => 'administrador',
-                'activo'                      => 1,
+                'empresa_id'                 => $empresaId,
+                'nombre'                     => $nombre,
+                'email'                      => $email,
+                'password'                   => password_hash($password, PASSWORD_DEFAULT),
+                'rol'                        => 'administrador',
+                'activo'                     => 1,
                 'puede_rendir_sin_solicitud' => 1,
-                'rinde'                       => (string) ($input['doble_rol'] ?? '') === '1' ? 1 : 0,
-                'creado'                      => $ahora,
+                'rinde'                      => (string) ($input['doble_rol'] ?? '') === '1' ? 1 : 0,
+                'creado'                     => $ahora,
             ] + PoliticaDatos::marca(), true);
             CategoriasBase::sembrar((int) $empresaId, Paises::pais($pais)['moneda']);
             ParametrosBase::sembrar(['id' => (int) $empresaId, 'pais' => $pais]);

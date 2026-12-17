@@ -525,12 +525,12 @@ final class CuentaGlobalTest extends CIUnitTestCase
             $seguridad->getTokenName() => $seguridad->getHash(),
         ]);
         $vigente = model(SolicitudModel::class)->find($pedido['solicitud']['id']);
-        $diaPedido = date('d/m/Y', strtotime((string) $vigente['creada']));
-        $diaEntrega = date('d/m/Y', strtotime((string) $vigente['entregada']));
+        $diaPedido = gmdate('d/m/Y', strtotime((string) $vigente['creada']));
+        $diaEntrega = gmdate('d/m/Y', strtotime((string) $vigente['entregada']));
         $detalle = 'Consulté la billetera 111 entre el ' . $diaPedido . ' y el ' . $diaEntrega . '. Tiene que ser un abono pagado o aceptado de CLP 15.000. Global66 no trajo abonos en ese período.';
         $ratificada->assertSessionHas('ok', 'Entrega ratificada por TD Global. ' . $detalle);
-        $desde = date('Y-m-d', strtotime((string) $vigente['creada']));
-        $hasta = date('Y-m-d', strtotime((string) $vigente['entregada']));
+        $desde = gmdate('Y-m-d', strtotime((string) $vigente['creada']));
+        $hasta = gmdate('Y-m-d', strtotime((string) $vigente['entregada']));
         $conFechas = false;
         foreach ($rutas as $ruta) {
             if (str_contains($ruta, 'dateFrom=' . $desde) && str_contains($ruta, 'dateTo=' . $hasta)) {
@@ -691,8 +691,8 @@ final class CuentaGlobalTest extends CIUnitTestCase
         $fondo = model(FondoModel::class)->where('solicitud_id', $pedido['solicitud']['id'])->first();
         $this->assertSame(0, (int) $fondo['en_cuenta']);
         $vigente = model(SolicitudModel::class)->find($pedido['solicitud']['id']);
-        $diaPedido = date('d/m/Y', strtotime((string) $vigente['creada']));
-        $diaEntrega = date('d/m/Y', strtotime((string) $vigente['entregada']));
+        $diaPedido = gmdate('d/m/Y', strtotime((string) $vigente['creada']));
+        $diaEntrega = gmdate('d/m/Y', strtotime((string) $vigente['entregada']));
         $seguridad = service('security');
         $corto = $this->withSession(['usuario_id' => $ana['id']])->post('fondos/' . $pedido['solicitud']['id'] . '/consultar', [
             $seguridad->getTokenName() => $seguridad->getHash(),

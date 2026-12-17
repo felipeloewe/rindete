@@ -126,6 +126,15 @@ a { color: var(--teal); }
 .rol-admin { background: var(--wash); color: var(--ink); }
 .rol-usuario { background: var(--wash); color: var(--titulo); }
 
+form.salir button {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: var(--ink);
+    cursor: pointer;
+}
+
 .marca {
     justify-self: start;
     display: inline-flex;
@@ -526,6 +535,21 @@ dialog.popup.popup-ancho { max-width: 36rem; }
 .aviso.ok { background: var(--sage); color: var(--ink); }
 .aviso.mal { background: #fde8e8; color: var(--bad); }
 .aviso.nota { background: #f8ead4; color: #6a5432; }
+
+.paginacion { margin: 1rem 0 0; display: flex; justify-content: center; }
+.paginacion ul { display: flex; flex-wrap: wrap; gap: 0.35rem; list-style: none; margin: 0; padding: 0; }
+.paginacion a, .paginacion strong {
+    display: inline-block;
+    min-width: 2rem;
+    text-align: center;
+    padding: 0.35rem 0.55rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    text-decoration: none;
+    color: var(--ink);
+    background: white;
+}
+.paginacion strong { background: var(--accent); color: white; border-color: var(--accent); }
 
 .ficha { display: grid; gap: 0.75rem; margin: 0 0 1.15rem; }
 .ficha div { display: flex; justify-content: space-between; gap: 1rem; }

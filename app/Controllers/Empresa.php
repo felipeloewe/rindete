@@ -9,6 +9,7 @@ use App\Libraries\Identidad;
 use App\Libraries\LogoEmpresa;
 use App\Libraries\Paises;
 use App\Libraries\Sesion;
+use App\Libraries\ZonaHoraria;
 use App\Models\EmpresaModel;
 
 class Empresa extends BaseController
@@ -30,6 +31,7 @@ class Empresa extends BaseController
             'usuario'   => $sesion->usuario(),
             'paises'    => Paises::catalogo(),
             'tieneLogo' => (new LogoEmpresa())->ruta((int) $empresa['id']) !== null,
+            'timezones' => ZonaHoraria::opciones(),
         ]);
     }
 
@@ -82,20 +84,24 @@ class Empresa extends BaseController
                 $errores[] = 'Ese correo ya recibe boletas de otra empresa.';
             }
         }
-        $logo    = $this->request->getFile('logo');
+        $logo     = $this->request->getFile('logo');
         $subeLogo = $logo !== null && $logo->getError() !== UPLOAD_ERR_NO_FILE;
         if ($subeLogo) {
             $errores = array_merge($errores, (new LogoEmpresa())->revisar($logo)['errores']);
+        }
+        $politicas = $this->politicasDesdePost();
+        if ($politicas['errores'] !== []) {
+            $errores = array_merge($errores, $politicas['errores']);
         }
         if ($errores !== []) {
             return redirect()->back()->withInput()->with('errores', $errores);
         }
 
-        $datos = [
+        $datos = array_merge([
             'nombre'    => $nombre,
             'pais'      => $pais,
             'id_fiscal' => $fiscal['valor'],
-        ];
+        ], $politicas['datos']);
         if ($whatsapp !== null) {
             $datos['whatsapp'] = $whatsapp;
         }
@@ -130,5 +136,41 @@ class Empresa extends BaseController
             ->setHeader('Content-Type', 'image/jpeg')
             ->setHeader('Cache-Control', 'private, max-age=300')
             ->setBody((string) file_get_contents($ruta));
+    }
+
+    /**
+     * @return array{datos: array<string, mixed>, errores: list<string>}
+     */
+    private function politicasDesdePost(): array
+    {
+        $errores = [];
+        $detectar = (int) $this->request->getPost('detectar_duplicados') === 1 ? 1 : 0;
+        $dias     = (int) $this->request->getPost('dias_duplicado');
+        $desdeRaw = str_replace(',', '.', trim((string) $this->request->getPost('comprobante_desde')));
+        $timezone = trim((string) $this->request->getPost('timezone'));
+
+        if ($dias < 0 || $dias > 90) {
+            $errores[] = 'Los días para detectar duplicados deben estar entre 0 y 90.';
+        }
+        if ($desdeRaw === '' || ! is_numeric($desdeRaw) || (float) $desdeRaw < 0) {
+            $errores[] = 'El monto mínimo con comprobante no es válido.';
+            $desde = 1.0;
+        } else {
+            $desde = round((float) $desdeRaw, 2);
+        }
+        if (! ZonaHoraria::valida($timezone) || ! in_array($timezone, ZonaHoraria::opciones(), true)) {
+            $errores[] = 'Elige una zona horaria de la lista.';
+            $timezone  = ZonaHoraria::DEFAULT;
+        }
+
+        return [
+            'datos' => [
+                'detectar_duplicados' => $detectar,
+                'dias_duplicado'      => $dias,
+                'comprobante_desde'   => $desde,
+                'timezone'            => $timezone,
+            ],
+            'errores' => $errores,
+        ];
     }
 }

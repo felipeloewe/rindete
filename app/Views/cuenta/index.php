@@ -97,6 +97,9 @@
 <section class="bloque" id="salir">
     <h2>Salir</h2>
     <p>Cierra la sesión de esta cuenta.</p>
-    <a class="boton claro" href="<?= base_url('logout') ?>">Salir</a>
+    <form method="post" action="<?= base_url('logout') ?>">
+        <?= csrf_field() ?>
+        <button class="boton claro" type="submit">Salir</button>
+    </form>
 </section>
 <?= $this->endSection() ?>

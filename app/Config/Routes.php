@@ -8,9 +8,11 @@ $routes->get('login', 'Auth::login');
 $routes->post('login', 'Auth::attempt');
 $routes->get('login/credenciales', 'Auth::olvidar');
 $routes->post('login/credenciales', 'Auth::reenviar');
-$routes->get('logout', 'Auth::logout');
+$routes->post('logout', 'Auth::logout');
 $routes->get('registro', 'Registro::index');
 $routes->post('registro', 'Registro::store');
+$routes->get('invitar/(:segment)', 'Invitar::show/$1');
+$routes->post('invitar/(:segment)', 'Invitar::aceptar/$1');
 $routes->get('master', 'Maestro::entrada');
 $routes->post('master', 'Maestro::entrar');
 $routes->group('master', ['filter' => 'maestro'], static function (RouteCollection $routes): void {
@@ -59,6 +61,11 @@ $routes->group('', ['filter' => 'auth'], static function (RouteCollection $route
     $routes->post('personas', 'Personas::crear');
     $routes->post('personas/(:num)/credenciales', 'Personas::credenciales/$1');
     $routes->post('personas/(:num)', 'Personas::guardar/$1');
+
+    $routes->get('usuarios', 'Usuarios::index');
+    $routes->post('usuarios/invitar', 'Usuarios::invitar');
+    $routes->post('usuarios/(:num)/desactivar', 'Usuarios::desactivar/$1');
+    $routes->post('usuarios/(:num)/activar', 'Usuarios::activar/$1');
 
     $routes->get('gastos', 'Gastos::index');
     $routes->get('gastos/nuevo', 'Gastos::nuevo');
