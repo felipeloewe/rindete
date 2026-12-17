@@ -1,8 +1,12 @@
 <?= $this->extend('layout') ?>
 
+<?= $this->section('etapa') ?>entrada<?= $this->endSection() ?>
+
 <?= $this->section('content') ?>
-<section class="bloque">
+<header class="pagina">
     <h1>Entrar</h1>
+</header>
+<section class="bloque">
     <form method="post" action="<?= base_url('login') ?>">
         <?= csrf_field() ?>
         <label>Correo
@@ -13,5 +17,6 @@
         </label>
         <button class="boton" type="submit">Entrar</button>
     </form>
+    <p><a href="<?= base_url('login/credenciales') ?>">Olvidaste tus credenciales</a></p>
 </section>
 <?= $this->endSection() ?>

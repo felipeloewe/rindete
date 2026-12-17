@@ -164,7 +164,7 @@ class Cpanel:
         head = (
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"dir\"\r\n\r\n{directory}\r\n"
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"file-1\"; filename=\"{filename}\"\r\n"
-            "Content-Type: application/zip\r\n\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n"
         ).encode()
         body = head + payload + f"\r\n--{boundary}--\r\n".encode()
         result = self.call(
@@ -175,7 +175,10 @@ class Cpanel:
             timeout=180,
         )
         if not isinstance(result, dict) or result.get("status") != 1:
-            raise SystemExit("No se pudo subir el archivo")
+            detail = result if isinstance(result, dict) else {}
+            uploads = ((detail.get("data") or {}).get("uploads") or []) if isinstance(detail.get("data"), dict) else []
+            reason = uploads[0].get("reason") if uploads else (detail.get("errors") or detail.get("raw") or detail.get("status") or "sin detalle")
+            raise SystemExit(f"No se pudo subir el archivo: {reason}")
 
     def read(self, directory: str, filename: str) -> str | None:
         result = self.call("/execute/Fileman/get_file_content", {"dir": directory, "file": filename})
@@ -196,22 +199,31 @@ class Cpanel:
 
 
 def publish(token: str, archive: Path) -> None:
+    import time
+
     api = Cpanel(token)
-    existing_env = api.read(APP_DIR, ".env")
+    existing_env = None
+    for _ in range(4):
+        existing_env = api.read(APP_DIR, ".env")
+        if existing_env:
+            break
+        time.sleep(2)
     if existing_env is None:
         existing_env = env_from_legacy(api)
+    if existing_env is None:
+        raise SystemExit("No hay .env ni includes/config.php para armar la base")
+
+    nombre = "rindete-ci-" + secrets.token_hex(4) + ".zip"
+    remote_zip = f"tmp/{nombre}"
+    api.upload(f"{HOME}/tmp", nombre, archive.read_bytes())
     for relative in ("includes", "template", "public"):
         result = api.fileop(op="trash", sourcefiles=f"public_html/app.rindete.cl/{relative}")
         print(f"trash {relative} {fileop_ok(result)}")
 
-    remote_zip = "tmp/rindete-ci.zip"
-    api.upload(f"{HOME}/tmp", "rindete-ci.zip", archive.read_bytes())
     extracted = api.fileop(op="extract", sourcefiles=remote_zip, destfiles=APP_DIR)
     print(f"extract {fileop_ok(extracted)}")
     api.fileop(op="trash", sourcefiles=remote_zip)
 
-    if existing_env is None:
-        raise SystemExit("No hay .env ni includes/config.php para armar la base")
     api.write(APP_DIR, ".env", existing_env)
     api.write(
         f"{APP_DIR}/public",
@@ -224,6 +236,7 @@ def publish(token: str, archive: Path) -> None:
     docroot = api.call("/execute/SubDomain/changedocroot", {"domain": "app.rindete.cl", "docroot": DOCROOT})
     print(f"docroot {docroot.get('status') if isinstance(docroot, dict) else 'error'}")
     migrate(api)
+    publish_landing(api)
     check_site()
 
 
@@ -384,10 +397,31 @@ def limpiar_cron_vacio(api: Cpanel) -> None:
             api.api2("Cron", "remove_line", {"linekey": key})
 
 
+def publish_landing(api: Cpanel) -> None:
+    """Publish the apex landing without touching app.rindete.cl or other vhosts."""
+    landing = ROOT / "landing"
+    with tempfile.TemporaryDirectory(prefix="rindete-landing-") as tmp:
+        archive = Path(tmp) / "landing.zip"
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            for path in landing.rglob("*"):
+                if path.is_file():
+                    bundle.write(path, path.relative_to(landing).as_posix())
+        nombre = "rindete-landing-" + secrets.token_hex(4) + ".zip"
+        api.upload(f"{HOME}/tmp", nombre, archive.read_bytes())
+    extracted = api.fileop(
+        op="extract",
+        sourcefiles=f"tmp/{nombre}",
+        destfiles=f"{HOME}/public_html",
+    )
+    print(f"landing {fileop_ok(extracted)}")
+    api.fileop(op="trash", sourcefiles=f"tmp/{nombre}")
+
+
 def check_site() -> None:
-    """Health-check only app.rindete.cl (TLS verified). Does not touch other sites."""
+    """Health-check the app and the landing with TLS verification."""
     ctx = tls_context()
     urls = (
+        "https://rindete.cl/",
         "https://app.rindete.cl/",
         "https://app.rindete.cl/registro",
         "https://app.rindete.cl/login",

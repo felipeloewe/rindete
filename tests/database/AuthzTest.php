@@ -122,19 +122,20 @@ final class AuthzTest extends CIUnitTestCase
     private function registrarEmpresa(string $nombre, string $email, string $idFiscal): array
     {
         // Evitar que una sesión previa (otro registro en el mismo test) interfiera.
-        $this->withSession([])->get('logout');
+        $this->withSession([])->postForm('logout', []);
 
         $resultado = $this->postForm('registro', [
             'pais'      => 'CL',
             'empresa'   => $nombre,
             'id_fiscal' => $idFiscal,
             'nombre'    => 'Admin ' . $nombre,
-            'email'     => $email,
-            'password'  => 'clave-segura',
+            'email'           => $email,
+            'password'        => 'clave-segura',
+            'acepta_politica' => '1',
         ]);
         $resultado->assertRedirectTo(site_url('panel'));
 
-        $usuario = model(UsuarioModel::class)->where('email', $email)->first();
+        $usuario = model(UsuarioModel::class)->porEmail($email);
         $this->assertIsArray($usuario);
         $empresa = model(EmpresaModel::class)->find($usuario['empresa_id']);
         $this->assertIsArray($empresa);
@@ -157,7 +158,7 @@ final class AuthzTest extends CIUnitTestCase
             'rol'        => 'rendidor',
             'activo'     => 1,
             'creado'     => date('Y-m-d H:i:s'),
-        ], true);
+        ] + \App\Libraries\PoliticaDatos::marca(), true);
 
         $usuario = model(UsuarioModel::class)->find($id);
         $this->assertIsArray($usuario);
@@ -172,6 +173,10 @@ final class AuthzTest extends CIUnitTestCase
      */
     private function crearGasto(array $usuario, string $concepto, bool $conComprobante = false): array
     {
+        if ((int) ($usuario['rinde'] ?? 0) !== 1) {
+            model(UsuarioModel::class)->update($usuario['id'], ['rinde' => 1]);
+            $usuario = model(UsuarioModel::class)->find($usuario['id']);
+        }
         $empresa   = model(EmpresaModel::class)->find($usuario['empresa_id']);
         $this->assertIsArray($empresa);
         $categoria = model(CategoriaModel::class)
@@ -194,7 +199,7 @@ final class AuthzTest extends CIUnitTestCase
             'fecha'        => '2026-11-09',
             'monto'        => '12000',
             'categoria_id' => $categoria['id'],
-            'tipo_doc'     => 'Boleta',
+            'tipo_doc'     => 'Boleta electrónica',
             'id_fiscal'    => '76.111.222-3',
             'num_doc'      => (string) random_int(1, 99999),
         ], $archivo);

@@ -37,7 +37,7 @@ class Invitacion
         }
 
         $usuarios = model(UsuarioModel::class);
-        $existente = $usuarios->where('email', $email)->first();
+        $existente = $usuarios->porEmail($email);
         if (is_array($existente) && (int) $existente['empresa_id'] !== (int) $empresa['id']) {
             return ['ok' => false, 'errores' => ['Ese correo ya tiene una cuenta en otra empresa.']];
         }

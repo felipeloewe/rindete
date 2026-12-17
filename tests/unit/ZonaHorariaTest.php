@@ -61,11 +61,12 @@ final class ZonaHorariaTest extends CIUnitTestCase
             'empresa'   => 'Acme SpA',
             'id_fiscal' => '12.345.678-5',
             'nombre'    => 'Ana',
-            'email'     => 'ana@acme.test',
-            'password'  => 'clave-segura',
+            'email'           => 'ana@acme.test',
+            'password'        => 'clave-segura',
+            'acepta_politica' => '1',
         ])->assertRedirectTo(site_url('panel'));
 
-        $usuario   = model(UsuarioModel::class)->where('email', 'ana@acme.test')->first();
+        $usuario   = model(UsuarioModel::class)->porEmail('ana@acme.test');
         $empresa   = model(EmpresaModel::class)->find($usuario['empresa_id']);
         $categoria = model(CategoriaModel::class)->where('empresa_id', $empresa['id'])->first();
         $this->assertSame('America/Santiago', $empresa['timezone']);

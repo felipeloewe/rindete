@@ -10,7 +10,7 @@ use App\Models\UsuarioModel;
 class AltaEmpresa
 {
     /**
-     * @param array{pais?: string, empresa?: string, id_fiscal?: string, nombre?: string, email?: string, password?: string} $input
+     * @param array{pais?: string, empresa?: string, id_fiscal?: string, nombre?: string, email?: string, password?: string, doble_rol?: string} $input
      *
      * @return array{ok: bool, errores: list<string>, usuario?: array<string, mixed>}
      */
@@ -42,45 +42,59 @@ class AltaEmpresa
         if (strlen($password) < 8) {
             $errores[] = 'La contraseña debe tener al menos 8 caracteres.';
         }
+        if ((string) ($input['acepta_politica'] ?? '') !== '1') {
+            $errores[] = 'Acepta las condiciones de uso y los efectos que se indican para crear la cuenta.';
+        }
         if ($errores !== []) {
             return ['ok' => false, 'errores' => $errores];
         }
 
         $empresas = model(EmpresaModel::class);
         $usuarios = model(UsuarioModel::class);
-        if ($empresas->where('pais', $pais)->where('id_fiscal', $fiscal['valor'])->first() !== null) {
+        if ($empresas->porFiscal($pais, $fiscal['valor']) !== null) {
             $documento = Paises::pais($pais)['id_fiscal'];
 
             return ['ok' => false, 'errores' => ['Ese ' . $documento . ' ya tiene una cuenta. Contacta al administrador de la empresa para que te dé acceso.']];
         }
-        if ($usuarios->where('email', $email)->first() !== null) {
+        if ($usuarios->porEmail($email) !== null) {
             return ['ok' => false, 'errores' => ['Ese correo ya tiene una cuenta.']];
         }
 
-        $ahora = date('Y-m-d H:i:s');
-        $db    = db_connect();
-        $db->transException(true)->transStart();
-        $empresaId = $empresas->insert([
-            'nombre'              => $empresa,
-            'pais'                => $pais,
-            'id_fiscal'           => $fiscal['valor'],
-            'detectar_duplicados' => 1,
-            'dias_duplicado'      => 3,
-            'comprobante_desde'   => 1,
-            'timezone'            => ZonaHoraria::DEFAULT,
-            'creado'              => $ahora,
-        ], true);
-        $usuarioId = $usuarios->insert([
-            'empresa_id' => $empresaId,
-            'nombre'     => $nombre,
-            'email'      => $email,
-            'password'   => password_hash($password, PASSWORD_DEFAULT),
-            'rol'        => 'administrador',
-            'activo'     => 1,
-            'creado'     => $ahora,
-        ], true);
-        CategoriasBase::sembrar((int) $empresaId, Paises::pais($pais)['moneda']);
-        $db->transComplete();
+        $ahora     = date('Y-m-d H:i:s');
+        $db        = db_connect();
+        $empresaId = 0;
+        $usuarioId = 0;
+        try {
+            $db->transException(true)->transStart();
+            $empresaId = $empresas->insert([
+                'nombre'              => $empresa,
+                'pais'                => $pais,
+                'id_fiscal'           => $fiscal['valor'],
+                'detectar_duplicados' => 1,
+                'dias_duplicado'      => 3,
+                'comprobante_desde'   => 1,
+                'timezone'            => ZonaHoraria::DEFAULT,
+                'creado'              => $ahora,
+            ] + Planes::alta() + PoliticaDatos::marca(), true);
+            $usuarioId = $usuarios->insert([
+                'empresa_id'                 => $empresaId,
+                'nombre'                     => $nombre,
+                'email'                      => $email,
+                'password'                   => password_hash($password, PASSWORD_DEFAULT),
+                'rol'                        => 'administrador',
+                'activo'                     => 1,
+                'puede_rendir_sin_solicitud' => 1,
+                'rinde'                      => (string) ($input['doble_rol'] ?? '') === '1' ? 1 : 0,
+                'creado'                     => $ahora,
+            ] + PoliticaDatos::marca(), true);
+            CategoriasBase::sembrar((int) $empresaId, Paises::pais($pais)['moneda']);
+            ParametrosBase::sembrar(['id' => (int) $empresaId, 'pais' => $pais]);
+            $db->transComplete();
+        } catch (\Throwable $e) {
+            (new Identidad())->olvidarOrganizacion((int) $empresaId);
+            (new Identidad())->olvidarPersona((int) $usuarioId);
+            throw $e;
+        }
 
         $usuario = $usuarios->find($usuarioId);
         if (! is_array($usuario)) {

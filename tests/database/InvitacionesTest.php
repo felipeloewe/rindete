@@ -34,7 +34,7 @@ final class InvitacionesTest extends CIUnitTestCase
         ]);
         $http->assertRedirectTo(site_url('usuarios'));
 
-        $pendiente = model(UsuarioModel::class)->where('email', 'luis@acme.test')->first();
+        $pendiente = model(UsuarioModel::class)->porEmail('luis@acme.test');
         $this->assertIsArray($pendiente);
         $this->assertSame('rendidor', $pendiente['rol']);
         $this->assertSame(0, (int) $pendiente['activo']);
@@ -45,11 +45,11 @@ final class InvitacionesTest extends CIUnitTestCase
         $this->assertTrue($inv['ok']);
         $token = $this->tokenDesdeEnlace($inv['enlace']);
 
-        $this->withSession([])->get('logout');
+        $this->withSession([])->postForm('logout', []);
         $aceptar = $this->postForm('invitar/' . $token, ['password' => 'clave-rendidor']);
         $aceptar->assertRedirectTo(site_url('panel'));
 
-        $activo = model(UsuarioModel::class)->where('email', 'luis@acme.test')->first();
+        $activo = model(UsuarioModel::class)->porEmail('luis@acme.test');
         $this->assertSame(1, (int) $activo['activo']);
         $this->assertTrue($activo['invite_token'] === null || $activo['invite_token'] === '');
         $this->assertTrue(password_verify('clave-rendidor', $activo['password']));
@@ -67,7 +67,7 @@ final class InvitacionesTest extends CIUnitTestCase
             'email'  => 'otro@acme.test',
         ]);
         $intento->assertRedirectTo(site_url('panel'));
-        $this->assertSame(0, model(UsuarioModel::class)->where('email', 'otro@acme.test')->countAllResults());
+        $this->assertNull(model(UsuarioModel::class)->porEmail('otro@acme.test'));
         unset($empresa);
     }
 
@@ -81,7 +81,7 @@ final class InvitacionesTest extends CIUnitTestCase
             ->assertRedirectTo(site_url('usuarios'));
         $this->assertSame(0, (int) model(UsuarioModel::class)->find($rendidor['id'])['activo']);
 
-        $this->withSession([])->get('logout');
+        $this->withSession([])->postForm('logout', []);
         $login = $this->postForm('login', [
             'email'    => 'luis@acme.test',
             'password' => 'clave-rendidor',
@@ -117,7 +117,9 @@ final class InvitacionesTest extends CIUnitTestCase
         $inv     = (new Invitacion())->invitar($admin, $empresa, 'Luis Rendidor', 'luis@acme.test');
         $this->assertTrue($inv['ok']);
         (new Invitacion())->aceptar($this->tokenDesdeEnlace($inv['enlace']), 'clave-rendidor');
-        $rendidor = model(UsuarioModel::class)->where('email', 'luis@acme.test')->first();
+        $rendidor = model(UsuarioModel::class)->porEmail('luis@acme.test');
+        model(UsuarioModel::class)->update($rendidor['id'], \App\Libraries\PoliticaDatos::marca());
+        $rendidor = model(UsuarioModel::class)->porEmail('luis@acme.test');
         $this->assertIsArray($rendidor);
         $admin['rendidor_id'] = $rendidor['id'];
 
@@ -129,17 +131,18 @@ final class InvitacionesTest extends CIUnitTestCase
      */
     private function registrar(string $empresa, string $email, string $idFiscal): array
     {
-        $this->withSession([])->get('logout');
+        $this->withSession([])->postForm('logout', []);
         $this->postForm('registro', [
             'pais'      => 'CL',
             'empresa'   => $empresa,
             'id_fiscal' => $idFiscal,
             'nombre'    => 'Admin',
-            'email'     => $email,
-            'password'  => 'clave-segura',
+            'email'           => $email,
+            'password'        => 'clave-segura',
+            'acepta_politica' => '1',
         ])->assertRedirectTo(site_url('panel'));
 
-        $usuario = model(UsuarioModel::class)->where('email', $email)->first();
+        $usuario = model(UsuarioModel::class)->porEmail($email);
         $this->assertIsArray($usuario);
 
         return $usuario;

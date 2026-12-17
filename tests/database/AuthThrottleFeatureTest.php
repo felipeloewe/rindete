@@ -122,13 +122,13 @@ final class AuthThrottleFeatureTest extends CIUnitTestCase
             'errores',
             ['Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
         );
-        $this->assertNull(model(UsuarioModel::class)->where('email', 'final@acme.test')->first());
+        $this->assertNull(model(UsuarioModel::class)->porEmail('final@acme.test'));
     }
 
     public function testLogoutSoloPorPost(): void
     {
         $this->postForm('registro', $this->datos());
-        $usuario = model(UsuarioModel::class)->where('email', 'ana@acme.test')->first();
+        $usuario = model(UsuarioModel::class)->porEmail('ana@acme.test');
         $this->assertIsArray($usuario);
 
         try {
@@ -168,8 +168,9 @@ final class AuthThrottleFeatureTest extends CIUnitTestCase
             'empresa'   => 'Acme SpA',
             'id_fiscal' => '12.345.678-5',
             'nombre'    => 'Ana Pérez',
-            'email'     => 'ana@acme.test',
-            'password'  => 'clave-segura',
+            'email'            => 'ana@acme.test',
+            'password'         => 'clave-segura',
+            'acepta_politica'  => '1',
         ], $cambios);
     }
 }

@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\BancosChile;
 use App\Libraries\IdFiscal;
+use App\Libraries\Roles;
+use App\Libraries\Paises;
+use App\Libraries\PerfilEstado;
 use App\Libraries\Sesion;
 use App\Models\UsuarioModel;
 
@@ -12,7 +16,31 @@ class Cuenta extends BaseController
 {
     public function index()
     {
-        return view('cuenta/index', ['usuario' => (new Sesion())->usuario()]);
+        $sesion = new Sesion();
+        $usuario = $sesion->usuario();
+        $empresa = $sesion->empresa();
+        $pais = is_array($empresa) ? Paises::pais((string) $empresa['pais']) : null;
+        $codigo = is_array($usuario) ? (string) ($usuario['banco_destino'] ?? '') : '';
+
+        return view('cuenta/index', [
+            'titulo'   => 'Mi perfil',
+            'usuario'  => $usuario,
+            'empresa'  => $empresa,
+            'pais'     => $pais,
+            'banco'    => $codigo === '' ? '' : sprintf('%03d %s', (int) $codigo, BancosChile::CODIGOS[$codigo] ?? ''),
+            'perfil'   => self::perfil(is_array($usuario) ? $usuario : []),
+            'estado'   => is_array($usuario) ? (new PerfilEstado())->de($usuario) : [
+                'trabajo' => [], 'fondos' => [], 'rendiciones' => [], 'alertas' => [],
+            ],
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $usuario
+     */
+    private static function perfil(array $usuario): string
+    {
+        return Roles::etiqueta((string) ($usuario['rol'] ?? ''), (int) ($usuario['rinde'] ?? 0) === 1);
     }
 
     public function update()
@@ -33,12 +61,15 @@ class Cuenta extends BaseController
         if (! IdFiscal::emailValido($email)) {
             $errores[] = 'El correo no es válido.';
         } else {
-            $otro = model(UsuarioModel::class)->where('email', $email)->where('id !=', $actual['id'])->first();
-            if ($otro !== null) {
+            $otro = model(UsuarioModel::class)->porEmail($email);
+            if (is_array($otro) && (int) $otro['id'] !== (int) $actual['id']) {
                 $errores[] = 'Ese correo ya tiene una cuenta.';
             }
         }
-        if ($password !== '' && strlen($password) < 8) {
+        $inicial = (int) ($actual['clave_inicial'] ?? 0) === 1;
+        if ($inicial && strlen($password) < 8) {
+            $errores[] = 'Cambia la contraseña inicial. Debe tener al menos 8 caracteres.';
+        } elseif ($password !== '' && strlen($password) < 8) {
             $errores[] = 'La contraseña debe tener al menos 8 caracteres.';
         }
         if ($errores !== []) {
@@ -48,6 +79,7 @@ class Cuenta extends BaseController
         $datos = ['nombre' => $nombre, 'email' => $email];
         if ($password !== '') {
             $datos['password'] = password_hash($password, PASSWORD_DEFAULT);
+            $datos['clave_inicial'] = 0;
         }
         model(UsuarioModel::class)->update($actual['id'], $datos);
 

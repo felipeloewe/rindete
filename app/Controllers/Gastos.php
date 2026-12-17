@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\Comprobante;
+use App\Libraries\Planes;
+use App\Libraries\Roles;
 use App\Libraries\GastoServicio;
+use App\Libraries\Recepcion;
 use App\Libraries\Paises;
 use App\Libraries\Sesion;
 use App\Models\CategoriaModel;
@@ -29,7 +32,7 @@ class Gastos extends BaseController
         $categoria = (string) $this->request->getGet('categoria');
         $modelo    = model(GastoModel::class);
         $modelo->where('empresa_id', $empresa['id']);
-        if ($usuario['rol'] === 'rendidor') {
+        if (! Roles::esAdministrador($usuario)) {
             $modelo->where('usuario_id', $usuario['id']);
         }
         if ($estado !== '') {
@@ -60,6 +63,42 @@ class Gastos extends BaseController
             'categorias' => $this->categorias((int) $empresa['id']),
             'nombres'    => $this->nombres((int) $empresa['id']),
             'personas'   => $this->personas((int) $empresa['id']),
+            'entradas'   => (new Recepcion())->pendientes($usuario),
+            'yo'         => (int) $usuario['id'],
+            'esAdmin'    => ($usuario['rol'] ?? '') === 'administrador',
+            'puedeRendir' => Planes::esRendidor($usuario),
+        ]);
+    }
+
+    public function legalizados()
+    {
+        [$usuario, $empresa] = $this->cuenta();
+        if ($usuario === null || $empresa === null) {
+            return redirect()->to('/login');
+        }
+        if (($usuario['rol'] ?? '') !== 'administrador') {
+            return redirect()->to('/gastos')->with('error', 'Esa tabla es del administrador.');
+        }
+
+        $q        = trim((string) $this->request->getGet('q'));
+        $consulta = model(GastoModel::class)
+            ->where('empresa_id', $empresa['id'])
+            ->where('estado', 'legalizado');
+        if ($q !== '') {
+            $consulta->groupStart()
+                ->like('proveedor', $q)
+                ->orLike('tipo_doc', $q)
+                ->orLike('id_fiscal', $q)
+                ->orLike('num_doc', $q)
+                ->orLike('codigo_fiscal', $q)
+                ->groupEnd();
+        }
+
+        return view('gastos/legalizados', [
+            'items'    => $consulta->orderBy('fecha', 'DESC')->orderBy('id', 'DESC')->findAll(),
+            'q'        => $q,
+            'pais'     => Paises::pais((string) $empresa['pais']),
+            'personas' => $this->personas((int) $empresa['id']),
         ]);
     }
 
@@ -69,9 +108,33 @@ class Gastos extends BaseController
         if ($usuario === null || $empresa === null) {
             return redirect()->to('/login');
         }
+        if (! Planes::esRendidor($usuario)) {
+            return redirect()->to('/gastos')->with('error', Planes::SIN_MARCA);
+        }
         (new GastoServicio())->asegurarCategorias($empresa);
 
-        return view('gastos/form', $this->formulario($empresa, null));
+        $datos = $this->formulario($empresa, $usuario, null);
+        $entrada = (new Recepcion())->paraGasto($usuario, (int) $this->request->getGet('entrada'));
+        $datos['entrada'] = $entrada;
+        $leido = [];
+        if (is_array($entrada) && (string) ($entrada['lectura'] ?? '') !== '') {
+            $json = json_decode((string) $entrada['lectura'], true);
+            $leido = is_array($json) ? $json : [];
+        }
+        $datos['lectura'] = $leido;
+        if ($leido !== []) {
+            $base = $datos['valor'];
+            $datos['valor'] = static function (string $campo, string $defecto = '') use ($base, $leido): string {
+                $actual = $base($campo, '');
+                if ($actual !== '') {
+                    return $actual;
+                }
+
+                return (string) ($leido[$campo] ?? $defecto);
+            };
+        }
+
+        return view('gastos/form', $datos);
     }
 
     public function crear()
@@ -81,12 +144,49 @@ class Gastos extends BaseController
             return redirect()->to('/login');
         }
         (new GastoServicio())->asegurarCategorias($empresa);
-        $resultado = (new GastoServicio())->crear($usuario, $empresa, $this->request->getPost() ?? [], $this->request->getFile('comprobante'));
+        $archivo = $this->request->getFile('comprobante');
+        [$post, $leidos] = $this->completarLectura($this->request->getPost() ?? [], $archivo);
+        [$post, $leidos] = $this->recibido($usuario, $post, $leidos);
+        $resultado = (new GastoServicio())->crear($usuario, $empresa, $post, $archivo);
         if (! $resultado['ok']) {
             return redirect()->back()->withInput()->with('errores', $resultado['errores']);
         }
+        $this->cerrarEntrada($usuario, $post, $resultado['gasto']);
+        if ($leidos !== []) {
+            return redirect()->to('/gastos/' . $resultado['gasto']['id'] . '/editar')
+                ->with('ok', 'Leímos el comprobante y completamos ' . implode(', ', $leidos) . '. Confirma o corrige.');
+        }
 
         return redirect()->to('/gastos/' . $resultado['gasto']['id'])->with('ok', $this->aviso($resultado['gasto']));
+    }
+
+    public function entrada(int $id)
+    {
+        [$usuario] = $this->cuenta();
+        if ($usuario === null) {
+            return redirect()->to('/login');
+        }
+        $entrada = (new Recepcion())->visible($usuario, $id);
+        $ruta = $entrada === null ? null : (new Comprobante())->ruta((string) ($entrada['comprobante'] ?? ''));
+        if ($ruta === null) {
+            return redirect()->to('/gastos')->with('error', 'No encontramos ese archivo.');
+        }
+
+        return $this->response->download($ruta, null)->setFileName('boleta-' . $id . '.' . pathinfo($ruta, PATHINFO_EXTENSION));
+    }
+
+    public function tomarEntrada(int $id)
+    {
+        [$usuario] = $this->cuenta();
+        if ($usuario === null) {
+            return redirect()->to('/login');
+        }
+        $ok = (new Recepcion())->tomar($usuario, $id);
+
+        return redirect()->to('/gastos')->with(
+            $ok ? 'ok' : 'error',
+            $ok ? 'La boleta quedó marcada.' : 'No encontramos esa boleta.',
+        );
     }
 
     public function ver(int $id)
@@ -100,11 +200,12 @@ class Gastos extends BaseController
         $persona   = model(UsuarioModel::class)->find($gasto['usuario_id']);
 
         return view('gastos/ver', [
-            'gasto'      => $gasto,
-            'pais'       => $pais,
-            'categoria'  => $categoria,
-            'persona'    => $persona,
-            'puedeEditar'=> ! (new GastoServicio())->bloqueado($gasto) && ($usuario['rol'] !== 'rendidor' || (int) $gasto['usuario_id'] === (int) $usuario['id']),
+            'gasto'       => $gasto,
+            'pais'        => $pais,
+            'categoria'   => $categoria,
+            'persona'     => $persona,
+            'preasiento'  => \App\Libraries\PreAsiento::deGasto((int) $gasto['id']),
+            'puedeEditar' => ! (new GastoServicio())->bloqueado($gasto) && (Roles::esAdministrador($usuario) || (int) $gasto['usuario_id'] === (int) $usuario['id']),
         ]);
     }
 
@@ -118,7 +219,7 @@ class Gastos extends BaseController
             return redirect()->to('/gastos/' . $id)->with('error', 'Este gasto está en una rendición y no se puede editar.');
         }
 
-        return view('gastos/form', $this->formulario($empresa, $gasto));
+        return view('gastos/form', $this->formulario($empresa, $usuario, $gasto));
     }
 
     public function actualizar(int $id)
@@ -127,9 +228,16 @@ class Gastos extends BaseController
         if ($gasto === null) {
             return redirect()->to('/gastos')->with('error', 'No encontramos ese gasto.');
         }
-        $resultado = (new GastoServicio())->actualizar($usuario, $empresa, $gasto, $this->request->getPost() ?? [], $this->request->getFile('comprobante'));
+        $archivo = $this->request->getFile('comprobante');
+        [$post, $leidos] = $this->completarLectura($this->request->getPost() ?? [], $archivo);
+        unset($post['comprobante_recibido']);
+        $resultado = (new GastoServicio())->actualizar($usuario, $empresa, $gasto, $post, $archivo);
         if (! $resultado['ok']) {
             return redirect()->back()->withInput()->with('errores', $resultado['errores']);
+        }
+        if ($leidos !== []) {
+            return redirect()->to('/gastos/' . $id . '/editar')
+                ->with('ok', 'Leímos el comprobante y completamos ' . implode(', ', $leidos) . '. Confirma o corrige.');
         }
 
         return redirect()->to('/gastos/' . $id)->with('ok', $this->aviso($resultado['gasto']));
@@ -190,7 +298,7 @@ class Gastos extends BaseController
         if (! is_array($gasto) || (int) $gasto['empresa_id'] !== (int) $empresa['id']) {
             return [$usuario, $empresa, null];
         }
-        if ($usuario['rol'] === 'rendidor' && (int) $gasto['usuario_id'] !== (int) $usuario['id']) {
+        if (! Roles::esAdministrador($usuario) && (int) $gasto['usuario_id'] !== (int) $usuario['id']) {
             return [$usuario, $empresa, null];
         }
 
@@ -199,13 +307,16 @@ class Gastos extends BaseController
 
     /**
      * @param array<string, mixed>      $empresa
+     * @param array<string, mixed>      $usuario
      * @param array<string, mixed>|null $gasto
      *
      * @return array<string, mixed>
      */
-    private function formulario(array $empresa, ?array $gasto): array
+    private function formulario(array $empresa, array $usuario, ?array $gasto): array
     {
-        $pais = Paises::pais((string) $empresa['pais']);
+        \App\Libraries\ParametrosBase::sembrar($empresa);
+        $pais  = Paises::pais((string) $empresa['pais']);
+        $dueno = $gasto === null ? (int) $usuario['id'] : (int) $gasto['usuario_id'];
         $valor = static function (string $campo, string $defecto = '') use ($gasto): string {
             $previo = old($campo);
             if ($previo !== null) {
@@ -217,14 +328,138 @@ class Gastos extends BaseController
 
             return $defecto;
         };
+        $categorias = [];
+        foreach (model(CategoriaModel::class)->where('empresa_id', $empresa['id'])->orderBy('nombre', 'ASC')->findAll() as $categoria) {
+            $esActual = $gasto !== null && (int) $gasto['categoria_id'] === (int) $categoria['id'];
+            if ($esActual || \App\Libraries\ParametrosBase::aceptado((int) $empresa['id'], $dueno, (int) $categoria['id'])) {
+                $categorias[] = $categoria;
+            }
+        }
+        $tipos = [];
+        foreach (\App\Libraries\ParametrosBase::tipos((int) $empresa['id']) as $tipo) {
+            if ((int) $tipo['activo'] === 1 || ($gasto !== null && (string) $gasto['tipo_doc'] === (string) $tipo['nombre'])) {
+                $tipos[] = $tipo;
+            }
+        }
+        if ($tipos === []) {
+            foreach ($pais['docs'] ?? [] as $nombre) {
+                $tipos[] = ['nombre' => $nombre, 'monto_aceptado' => 0, 'sin_comprobante' => 0, 'activo' => 1];
+            }
+        }
+
+        $lugares = new \App\Libraries\Lugares();
+        $centros = $lugares->ofrece($empresa, 'centro') ? $lugares->lista((int) $empresa['id'], 'centro', true) : [];
+        $sucursales = $lugares->ofrece($empresa, 'sucursal') ? $lugares->lista((int) $empresa['id'], 'sucursal', true) : [];
+        $conceptos = $lugares->ofrece($empresa, 'concepto') ? $lugares->lista((int) $empresa['id'], 'concepto', true) : [];
 
         return [
             'gasto'      => $gasto,
+            'centros'    => $centros,
+            'sucursales' => $sucursales,
+            'conceptos'  => $conceptos,
+            'usaCentro'   => $centros !== [],
+            'usaSucursal' => $sucursales !== [],
+            'usaConcepto' => $conceptos !== [],
             'pais'       => $pais,
             'moneda'     => (string) ($gasto['moneda'] ?? ($pais['moneda'] ?? 'USD')),
             'valor'      => $valor,
-            'categorias' => model(CategoriaModel::class)->where('empresa_id', $empresa['id'])->orderBy('nombre', 'ASC')->findAll(),
+            'categorias' => $categorias,
+            'tipos'      => $tipos,
+            'entrada'    => null,
         ];
+    }
+
+    /**
+     * @param array<string, mixed> $usuario
+     * @param array<string, mixed> $post
+     * @param list<string>         $leidos
+     *
+     * @return array{0: array<string, mixed>, 1: list<string>}
+     */
+    private function recibido(array $usuario, array $post, array $leidos): array
+    {
+        unset($post['comprobante_recibido']);
+        $entradaId = (int) ($post['entrada_id'] ?? 0);
+        if ($entradaId < 1) {
+            return [$post, $leidos];
+        }
+        $entrada = (new Recepcion())->paraGasto($usuario, $entradaId);
+        if ($entrada === null) {
+            unset($post['entrada_id']);
+
+            return [$post, $leidos];
+        }
+        $post['comprobante_recibido'] = (string) ($entrada['comprobante'] ?? '');
+        $json = json_decode((string) ($entrada['lectura'] ?? ''), true);
+        if (is_array($json)) {
+            [$post, $extra] = $this->aplicarLectura($post, $json);
+            $leidos = array_values(array_unique(array_merge($leidos, $extra)));
+        }
+
+        return [$post, $leidos];
+    }
+
+    /**
+     * @param array<string, mixed> $usuario
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $gasto
+     */
+    private function cerrarEntrada(array $usuario, array $post, array $gasto): void
+    {
+        $entradaId = (int) ($post['entrada_id'] ?? 0);
+        if ($entradaId > 0) {
+            (new Recepcion())->adjuntar($usuario, $entradaId, $gasto);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     *
+     * @return array{0: array<string, mixed>, 1: list<string>}
+     */
+    private function completarLectura(array $post, $archivo): array
+    {
+        return $this->aplicarLectura($post, (new \App\Libraries\LectorComprobante())->leer($archivo));
+    }
+
+    /**
+     * Copia al gasto los datos leídos que el formulario dejó vacíos.
+     * La fecha de hoy es el valor que trae el formulario, así que la factura la reemplaza.
+     *
+     * @param array<string, mixed>  $post
+     * @param array<string, mixed>  $leido
+     *
+     * @return array{0: array<string, mixed>, 1: list<string>}
+     */
+    private function aplicarLectura(array $post, array $leido): array
+    {
+        $usados = [];
+        foreach ([
+            'proveedor'     => 'el proveedor',
+            'tipo_doc'      => 'el tipo de documento',
+            'id_fiscal'     => 'la identificación',
+            'num_doc'       => 'el número',
+            'codigo_fiscal' => 'el folio',
+            'fecha'         => 'la fecha',
+            'monto'         => 'el monto',
+        ] as $campo => $etiqueta) {
+            $propuesto = trim((string) ($leido[$campo] ?? ''));
+            if ($propuesto === '') {
+                continue;
+            }
+            $actual = trim((string) ($post[$campo] ?? ''));
+            $vacio  = $actual === '';
+            if ($campo === 'fecha' && $actual === date('Y-m-d') && $propuesto !== $actual) {
+                $vacio = true;
+            }
+            if (! $vacio) {
+                continue;
+            }
+            $post[$campo] = $propuesto;
+            $usados[] = $etiqueta;
+        }
+
+        return [$post, $usados];
     }
 
     /**

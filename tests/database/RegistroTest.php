@@ -32,13 +32,65 @@ final class RegistroTest extends CIUnitTestCase
         $resultado = $this->postForm('registro', $this->datos());
 
         $resultado->assertRedirectTo(site_url('panel'));
-        $this->assertSame(1, model(EmpresaModel::class)->where('id_fiscal', '12345678-5')->countAllResults());
+        $empresa = model(EmpresaModel::class)->porFiscal('CL', '12345678-5');
+        $this->assertIsArray($empresa);
+        $this->assertSame('free', $empresa['plan']);
+        $this->assertSame(4, (int) $empresa['cupo_usuarios']);
+        $this->assertSame(2 * 1024 * 1024 * 1024, (int) $empresa['cupo_bytes']);
 
-        $usuario = model(UsuarioModel::class)->where('email', 'ana@acme.test')->first();
+        $usuario = model(UsuarioModel::class)->porEmail('ana@acme.test');
         $this->assertIsArray($usuario);
         $this->assertSame('administrador', $usuario['rol']);
+        $this->assertSame(0, (int) $usuario['rinde']);
+        $this->assertSame(\App\Libraries\PoliticaDatos::VERSION, $usuario['politica_version']);
+        $this->assertSame(\App\Libraries\PoliticaDatos::VERSION, $empresa['politica_version']);
         $this->assertSame(6, model(CategoriaModel::class)->where('empresa_id', $usuario['empresa_id'])->countAllResults());
         $this->assertTrue(password_verify('clave-segura', $usuario['password']));
+    }
+
+    public function testSinAceptarLaPoliticaNoCreaLaCuenta(): void
+    {
+        $resultado = $this->postForm('registro', $this->datos(['acepta_politica' => '']));
+        $resultado->assertRedirect();
+        $this->assertSame(0, model(EmpresaModel::class)->countAllResults());
+    }
+
+    public function testElDobleRolSeEligeAlCrearLaEmpresa(): void
+    {
+        $registro = $this->get('registro');
+        $registro->assertOK();
+        $registro->assertSee('Solo administro');
+        $registro->assertSee('Administro y también rindo');
+
+        $alta = $this->postForm('registro', $this->datos(['doble_rol' => '1']));
+        $alta->assertRedirectTo(site_url('panel'));
+        $ana = model(UsuarioModel::class)->porEmail('ana@acme.test');
+        $this->assertSame(1, (int) $ana['rinde']);
+        $this->assertSame(1, \App\Libraries\Planes::rendidores((int) $ana['empresa_id']));
+
+        $fondos = $this->withSession(['usuario_id' => $ana['id']])->get('fondos');
+        $fondos->assertOK();
+        $fondos->assertSee('Pedir fondo');
+        $fondos->assertSee('Crear fondo');
+        $fondos->assertSee('id="pedir-fondo"');
+        $fondos->assertSee('id="crear-fondo"');
+    }
+
+    public function testCondicionesDeUsoExplicanElEfectoDeCadaLey(): void
+    {
+        $condiciones = $this->get('condiciones');
+        $condiciones->assertOK();
+        $condiciones->assertSee('Condiciones de uso del software');
+        $condiciones->assertSee('Ley N° 19.628');
+        $condiciones->assertSee('Ley N° 21.719');
+        $condiciones->assertSee('4 usuarios y 2 GB');
+
+        $registro = $this->get('registro');
+        $registro->assertOK();
+        $registro->assertSee('Infórmate más');
+        $registro->assertSee('Acepto las condiciones de uso y los efectos que se indican para cada ley.');
+        $registro->assertSee('Debe completar toda la información solicitada.');
+        $registro->assertSee('name="acepta_politica" value="1" required');
     }
 
     public function testNoRepiteCorreoNiIdentificacion(): void
@@ -61,10 +113,11 @@ final class RegistroTest extends CIUnitTestCase
         $login = $this->postForm('login', [
             'email'    => 'ana@acme.test',
             'password' => 'clave-segura',
+            'acepta_politica' => '1',
         ]);
 
         $login->assertRedirectTo(site_url('panel'));
-        $usuario = model(UsuarioModel::class)->where('email', 'ana@acme.test')->first();
+        $usuario = model(UsuarioModel::class)->porEmail('ana@acme.test');
         $panel = $this->withSession(['usuario_id' => $usuario['id']])->get('panel');
         $panel->assertOK();
         $panel->assertSee('Acme SpA');
@@ -95,6 +148,7 @@ final class RegistroTest extends CIUnitTestCase
             'nombre'    => 'Ana Pérez',
             'email'     => 'ana@acme.test',
             'password'  => 'clave-segura',
+            'acepta_politica' => '1',
         ], $cambios);
     }
 }

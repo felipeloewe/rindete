@@ -187,10 +187,12 @@ final class GastoReevaluarTest extends CIUnitTestCase
             'empresa'   => 'Acme SpA',
             'id_fiscal' => '12.345.678-5',
             'nombre'    => 'Ana Pérez',
-            'email'     => 'ana@acme.test',
-            'password'  => 'clave-segura',
+            'email'           => 'ana@acme.test',
+            'password'        => 'clave-segura',
+            'acepta_politica' => '1',
         ]);
-        $usuario   = model(UsuarioModel::class)->where('email', 'ana@acme.test')->first();
+        model(UsuarioModel::class)->update(model(UsuarioModel::class)->porEmail('ana@acme.test')['id'], ['rinde' => 1]);
+        $usuario   = model(UsuarioModel::class)->porEmail('ana@acme.test');
         $empresa   = model(EmpresaModel::class)->find($usuario['empresa_id']);
         $categoria = model(CategoriaModel::class)->where('nombre', 'Alimentación')->first();
         $ruta      = WRITEPATH . 'nota-reeval.pdf';
@@ -214,7 +216,7 @@ final class GastoReevaluarTest extends CIUnitTestCase
             'fecha'        => '2026-11-09',
             'monto'        => '10000',
             'categoria_id' => $categoria['id'],
-            'tipo_doc'     => 'Boleta',
+            'tipo_doc'     => 'Boleta electrónica',
             'id_fiscal'    => '76.111.222-3',
             'num_doc'      => '1',
         ], $extra);

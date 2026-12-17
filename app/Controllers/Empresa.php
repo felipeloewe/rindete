@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\IdFiscal;
+use App\Libraries\Identidad;
+use App\Libraries\LogoEmpresa;
 use App\Libraries\Paises;
 use App\Libraries\Sesion;
 use App\Libraries\ZonaHoraria;
@@ -15,12 +17,20 @@ class Empresa extends BaseController
     public function index()
     {
         $sesion  = new Sesion();
+        $usuario = $sesion->usuario();
         $empresa = $sesion->empresa();
+        if ($usuario === null || $empresa === null) {
+            return redirect()->to('/login');
+        }
+        if (($usuario['rol'] ?? '') !== 'administrador') {
+            return redirect()->to('/panel');
+        }
 
         return view('empresa/index', [
             'empresa'   => $empresa,
             'usuario'   => $sesion->usuario(),
             'paises'    => Paises::catalogo(),
+            'tieneLogo' => (new LogoEmpresa())->ruta((int) $empresa['id']) !== null,
             'timezones' => ZonaHoraria::opciones(),
         ]);
     }
@@ -50,32 +60,82 @@ class Empresa extends BaseController
         if (! $fiscal['ok']) {
             $errores[] = $fiscal['error'];
         } else {
-            $otra = model(EmpresaModel::class)
-                ->where('pais', $pais)
-                ->where('id_fiscal', $fiscal['valor'])
-                ->where('id !=', $empresa['id'])
-                ->first();
-            if ($otra !== null) {
+            $otra = model(EmpresaModel::class)->porFiscal($pais, $fiscal['valor']);
+            if (is_array($otra) && (int) $otra['id'] !== (int) $empresa['id']) {
                 $errores[] = 'Ese ' . Paises::pais($pais)['id_fiscal'] . ' ya tiene una cuenta.';
             }
         }
-
+        $identidad = new Identidad();
+        $whatsapp = null;
+        if ($this->request->getPost('whatsapp') !== null) {
+            $whatsapp = Identidad::telefono((string) $this->request->getPost('whatsapp'));
+            if (! Identidad::telefonoValido($whatsapp)) {
+                $errores[] = 'El WhatsApp de la empresa no es válido.';
+            } elseif ($whatsapp !== '' && $identidad->whatsappOcupado($whatsapp, (int) $empresa['id'])) {
+                $errores[] = 'Ese WhatsApp ya recibe para otra empresa.';
+            }
+        }
+        $correo = null;
+        if ($this->request->getPost('correo_boletas') !== null) {
+            $correo = Identidad::correo((string) $this->request->getPost('correo_boletas'));
+            if ($correo !== '' && ! IdFiscal::emailValido($correo)) {
+                $errores[] = 'El correo de las boletas no es válido.';
+            } elseif ($correo !== '' && $identidad->correoBoletasOcupado($correo, (int) $empresa['id'])) {
+                $errores[] = 'Ese correo ya recibe boletas de otra empresa.';
+            }
+        }
+        $logo     = $this->request->getFile('logo');
+        $subeLogo = $logo !== null && $logo->getError() !== UPLOAD_ERR_NO_FILE;
+        if ($subeLogo) {
+            $errores = array_merge($errores, (new LogoEmpresa())->revisar($logo)['errores']);
+        }
         $politicas = $this->politicasDesdePost();
         if ($politicas['errores'] !== []) {
             $errores = array_merge($errores, $politicas['errores']);
         }
-
         if ($errores !== []) {
             return redirect()->back()->withInput()->with('errores', $errores);
         }
 
-        model(EmpresaModel::class)->update($empresa['id'], array_merge([
+        $datos = array_merge([
             'nombre'    => $nombre,
             'pais'      => $pais,
             'id_fiscal' => $fiscal['valor'],
-        ], $politicas['datos']));
+        ], $politicas['datos']);
+        if ($whatsapp !== null) {
+            $datos['whatsapp'] = $whatsapp;
+        }
+        if ($correo !== null) {
+            $datos['correo_boletas'] = $correo;
+        }
+        model(EmpresaModel::class)->update($empresa['id'], $datos);
+        if ($subeLogo) {
+            $guardado = (new LogoEmpresa())->guardar((int) $empresa['id'], $logo);
+            if (! $guardado['ok']) {
+                return redirect()->to('/empresa')->with('errores', $guardado['errores']);
+            }
+        } elseif ($this->request->getPost('quitar_logo') !== null) {
+            (new LogoEmpresa())->borrar((int) $empresa['id']);
+        }
 
         return redirect()->to('/empresa')->with('ok', 'Empresa actualizada.');
+    }
+
+    public function logo()
+    {
+        $empresa = (new Sesion())->empresa();
+        if ($empresa === null) {
+            return $this->response->setStatusCode(404);
+        }
+        $ruta = (new LogoEmpresa())->ruta((int) $empresa['id']);
+        if ($ruta === null) {
+            return $this->response->setStatusCode(404);
+        }
+
+        return $this->response
+            ->setHeader('Content-Type', 'image/jpeg')
+            ->setHeader('Cache-Control', 'private, max-age=300')
+            ->setBody((string) file_get_contents($ruta));
     }
 
     /**

@@ -87,7 +87,7 @@ final class PoliticasTest extends CIUnitTestCase
             'rol'        => 'rendidor',
             'activo'     => 1,
             'creado'     => date('Y-m-d H:i:s'),
-        ], true);
+        ] + \App\Libraries\PoliticaDatos::marca(), true);
 
         $this->withSession(['usuario_id' => $rendidorId])->postForm('empresa', [
             'nombre'              => 'Hackeada',
@@ -114,11 +114,12 @@ final class PoliticasTest extends CIUnitTestCase
             'empresa'   => 'Acme SpA',
             'id_fiscal' => '12.345.678-5',
             'nombre'    => 'Ana Pérez',
-            'email'     => 'ana@acme.test',
-            'password'  => 'clave-segura',
+            'email'           => 'ana@acme.test',
+            'password'        => 'clave-segura',
+            'acepta_politica' => '1',
         ])->assertRedirectTo(site_url('panel'));
 
-        $usuario = model(UsuarioModel::class)->where('email', 'ana@acme.test')->first();
+        $usuario = model(UsuarioModel::class)->porEmail('ana@acme.test');
         $this->assertIsArray($usuario);
 
         return $usuario;
